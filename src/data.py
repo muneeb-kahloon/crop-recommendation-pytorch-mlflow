@@ -1,5 +1,6 @@
 import json
-import pandas as pd\nimport numpy as np
+import pandas as pd
+import numpy as np
 from src.config import RAW_DATA,PROCESSED,REPORTS,FEATURES,TARGET
 
 def load_raw(path=RAW_DATA):
@@ -12,7 +13,9 @@ def load_raw(path=RAW_DATA):
 def clean(df):
     df=df[FEATURES+[TARGET]].copy()
     for c in FEATURES:
-        if c=="soil_texture":\n            values=df[c].astype("object").str.strip()\n            df[c]=values.where(values.notna() & values.ne(""),np.nan)
+        if c=="soil_texture":
+            values=df[c].astype("object").str.strip()
+            df[c]=values.where(values.notna() & values.ne(""),np.nan)
         else: df[c]=pd.to_numeric(df[c],errors="coerce")
     df[TARGET]=df[TARGET].astype("string").str.strip()
     return df.dropna(subset=[TARGET]).drop_duplicates().reset_index(drop=True)
