@@ -22,7 +22,7 @@ def train_pytorch(df=None,epochs=80,batch_size=64,patience=12):
     enc=LabelEncoder(); ya=enc.fit_transform(ya); yv=enc.transform(yv); yt=enc.transform(ytest)
     def make_loader(a,b,shuffle):
         ds=TensorDataset(torch.tensor(np.asarray(a),dtype=torch.float32),torch.tensor(np.asarray(b),dtype=torch.long))
-        return DataLoader(ds,batch_size=batch_size,shuffle=shuffle,num_workers=0)
+        return DataLoader(ds,batch_size=batch_size,shuffle=shuffle,num_workers=0,drop_last=bool(shuffle and len(ds)>batch_size))
     train_loader=make_loader(xa,ya,True); val_loader=make_loader(xv,yv,False)
     model=CropMLP(xa.shape[1],len(enc.classes_)).to(device); optimizer=torch.optim.Adam(model.parameters(),lr=.001,weight_decay=1e-4); loss_fn=nn.CrossEntropyLoss()
     best=float("inf"); best_state=None; wait=0; history={"train_loss":[],"validation_loss":[]}
