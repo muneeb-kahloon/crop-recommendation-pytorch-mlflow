@@ -1,5 +1,5 @@
-import json,joblib,numpy as np,pandas as pd,torch
-from src.config import ARTIFACTS,FEATURES
+import json,joblib,numpy as np,pandas as pd,torch,mlflow
+from src.config import ARTIFACTS,FEATURES,ROOT
 from src.pytorch_model import CropMLP
 
 def validate_input(values):
@@ -23,7 +23,22 @@ def predict_pytorch(values):
     paths=[ARTIFACTS/"pytorch_crop_model.pt",ARTIFACTS/"pytorch_preprocessor.joblib",ARTIFACTS/"pytorch_classes.json"]
     if not all(p.exists() for p in paths): raise FileNotFoundError("Train the PyTorch model first.")
     frame=validate_input(values); prep=joblib.load(paths[1]); x=prep.transform(frame).astype(np.float32)
-    ckpt=torch.load(paths[0],map_location="cpu",weights_only=True); classes=json.loads(paths[2].read_text(encoding="utf-8"))
-    model=CropMLP(ckpt["input_dim"],len(classes)); model.load_state_dict(ckpt["state_dict"]); model.eval()
+    classes=json.loads(paths[2].read_text(encoding="utf-8"))
+    report_path=ROOT/"reports"/"pytorch_evaluation.json"
+    report=json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
+    run_id=report.get("mlflow_run_id")
+    model=None
+    if run_id:
+        mlflow_db=ROOT/"mlflow.db"
+        mlflow.set_tracking_uri("sqlite:///"+mlflow_db.as_posix())
+        try:
+            model=mlflow.pytorch.load_model(f"runs:/{run_id}/mlflow_model",map_location="cpu")
+        except Exception:
+            model=None
+    if model is None:
+        ckpt=torch.load(paths[0],map_location="cpu",weights_only=True)
+        model=CropMLP(ckpt["input_dim"],len(classes)); model.load_state_dict(ckpt["state_dict"])
+    model.eval()
     with torch.no_grad(): probs=torch.softmax(model(torch.tensor(x,dtype=torch.float32)),dim=1).numpy()[0]
-    i=int(np.argmax(probs)); return {"prediction":classes[i],"confidence":float(probs[i])}
+    i=int(np.argmax(probs))
+    return {"prediction":classes[i],"confidence":float(probs[i]),"mlflow_run_id":run_id,"loaded_from_mlflow":model is not None}
