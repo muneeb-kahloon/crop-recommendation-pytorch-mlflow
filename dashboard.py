@@ -98,6 +98,11 @@ def run_api_etl():
     PROCESSED.mkdir(parents=True, exist_ok=True)
     REPORTS.mkdir(parents=True, exist_ok=True)
     df.to_csv(PROCESSED / "crop_recommendation_clean.csv", index=False)
+    # Generate EDA from the exact cleaned frame returned by the pipeline.
+    from src.eda import create_eda
+    eda_summary = create_eda(df)
+    metadata["eda_generated"] = True
+    metadata["eda_shape"] = eda_summary["shape"]
     (REPORTS / "etl_report.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     return df, metadata
 
@@ -358,10 +363,14 @@ elif page == "Phase 3 · PyTorch + MLflow":
                 clean_df, etl_meta = run_api_etl()
             st.session_state["p3_clean_df"] = clean_df
             st.session_state["p3_etl_meta"] = etl_meta
+            from src.eda import create_eda
+            st.session_state["p3_eda_summary"] = create_eda(clean_df)
             st.session_state.pop("p3_network_summary", None)
             st.session_state.pop("p3_training_result", None)
             st.success("Pipeline completed. Cleaned data is ready; previous model results were cleared to prevent stale evaluations.")
         except Exception as exc:
+            for stale_key in ("p3_clean_df", "p3_etl_meta", "p3_eda_summary", "p3_network_summary", "p3_training_result"):
+                st.session_state.pop(stale_key, None)
             st.error(f"Pipeline failed: {type(exc).__name__}: {exc}")
 
     clean_df = st.session_state.get("p3_clean_df")
@@ -378,6 +387,19 @@ elif page == "Phase 3 · PyTorch + MLflow":
     if clean_df is None:
         st.info("Start with Run Pipeline. Training and network construction become available after extraction.")
     else:
+        eda_summary = st.session_state.get("p3_eda_summary")
+        if eda_summary:
+            st.markdown("### EDA generated from the cleaned training data")
+            e1, e2 = st.columns(2)
+            e1.metric("EDA rows", f'{eda_summary["shape"][0]:,}')
+            e2.metric("EDA columns", eda_summary["shape"][1])
+            eda_cols = st.columns(2)
+            with eda_cols[0]:
+                st.caption("Crop label distribution")
+                st.bar_chart(clean_df["label"].value_counts().sort_values())
+            with eda_cols[1]:
+                st.caption("Numeric feature correlation")
+                st.dataframe(clean_df.select_dtypes(include="number").corr().round(2), use_container_width=True)
         with st.expander("Preview cleaned training data", expanded=False):
             st.dataframe(clean_df.head(25), use_container_width=True)
             st.download_button("Download cleaned CSV", clean_df.to_csv(index=False), "crop_recommendation_clean.csv", "text/csv", key="p3_download_clean")
