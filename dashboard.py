@@ -352,104 +352,165 @@ elif page == "Phase 2 · MobileNetV2":
         except Exception as exc: st.error(str(exc))
 
 elif page == "Phase 3 · PyTorch + MLflow":
-    st.subheader("Phase 3 — PyTorch neural network with MLflow experiment tracking")
-    st.markdown("""
-    **Network architecture**
-    - **Input layer:** one node for each transformed input feature (numeric features plus encoded soil-texture features).
-    - **Hidden layer 1:** 128 neurons → ReLU → Batch Normalization → Dropout (0.25).
-    - **Hidden layer 2:** 64 neurons → ReLU → Batch Normalization → Dropout (0.15).
-    - **Output layer:** one logit per crop class; Softmax is applied for prediction.
-    """)
-    st.code("Input (n features) → Linear(n, 128) → ReLU → BatchNorm → Dropout\n"
-            "→ Linear(128, 64) → ReLU → BatchNorm → Dropout\n"
-            "→ Linear(64, number of crop classes) → Output logits", language="text")
-    st.graphviz_chart("""
-    digraph CropMLP {
-      rankdir=LR;
-      graph [bgcolor="transparent", nodesep="0.35", ranksep="0.65"];
-      node [shape=ellipse, style=filled, fontname="Arial", fontsize=10, color="#64748b"];
-      edge [color="#94a3b8", arrowsize=0.5];
-      subgraph cluster_input { label="INPUT LAYER"; color="#60a5fa"; style="rounded";
-        i1 [label="N, P, K"]; i2 [label="Temp, Humidity"]; i3 [label="pH, Rainfall"]; i4 [label="Soil texture\n(encoded)"];
-      }
-      subgraph cluster_h1 { label="HIDDEN LAYER 1 · 128"; color="#a78bfa"; style="rounded";
-        h11 [label="Neuron 1"]; h12 [label="Neuron 2"]; h13 [label="..."]; h14 [label="Neuron 128"];
-      }
-      subgraph cluster_h2 { label="HIDDEN LAYER 2 · 64"; color="#c084fc"; style="rounded";
-        h21 [label="Neuron 1"]; h22 [label="Neuron 2"]; h23 [label="..."]; h24 [label="Neuron 64"];
-      }
-      subgraph cluster_out { label="OUTPUT LAYER"; color="#34d399"; style="rounded";
-        o1 [label="Crop class 1"]; o2 [label="Crop class 2"]; o3 [label="..."]; o4 [label="Crop class N"];
-      }
-      i1 -> h11; i2 -> h12; i3 -> h13; i4 -> h14;
-      h11 -> h21; h12 -> h22; h13 -> h23; h14 -> h24;
-      h21 -> o1; h22 -> o2; h23 -> o3; h24 -> o4;
-    }
-    """, use_container_width=True)
-    st.caption("Conceptual layer diagram; the trained model uses fully connected weights between every neuron in adjacent layers.")
-    epochs = st.slider("Maximum epochs", 10, 200, 80, 10)
-    batch = st.selectbox("Batch size", [16,32,64,128], index=2)
-    patience = st.slider("Early-stopping patience", 3, 25, 12)
-    st.write("Training uses DataLoader batches, Adam, CrossEntropyLoss, validation-based early stopping and automatic GPU/CPU selection.")
-    with st.expander("Training loop and tensor shapes — viva explanation"):
-        st.markdown("""
-        - **Dataset / DataLoader:** stores feature tensors and class-index labels, then returns mini-batches.
-        - **Input batch:** `xb` has shape `(batch_size, input_features)`; labels `yb` have shape `(batch_size,)`.
-        - **Forward pass:** the network returns logits with shape `(batch_size, number_of_crop_classes)`.
-        - **zero_grad():** clears gradients from the previous batch.
-        - **Loss:** CrossEntropyLoss compares logits with the correct integer class labels.
-        - **backward():** calculates gradients for trainable weights.
-        - **step():** Adam updates weights using those gradients.
-        - **Validation:** model.eval() switches to evaluation behavior; torch.no_grad() avoids storing gradients.
-        """)
-    if st.button("Train PyTorch network and log MLflow run", type="primary"):
+    st.subheader("Phase 3 — Deep Learning Studio")
+    st.caption("Repository CSV → cleaned data → network design → training → MLflow → live prediction.")
+
+    action_cols = st.columns(3)
+    with action_cols[0]:
+        run_clicked = st.button("1. 🚀 Run Pipeline", type="primary", use_container_width=True, key="p3_run_pipeline")
+    with action_cols[1]:
+        train_clicked = st.button("2. 🧠 Train Model", use_container_width=True, key="p3_train_model")
+    with action_cols[2]:
+        build_clicked = st.button("3. 🏗️ Build Neural Networks", use_container_width=True, key="p3_build_network")
+
+    if run_clicked:
         try:
-            with st.spinner("Training the neural network and logging the experiment..."):
-                run_api_etl(); result = tune_pytorch(epochs=epochs, batch_size=batch, patience=patience)
-            st.success("Training completed and MLflow run recorded.")
-            a,b,c = st.columns(3)
-            a.metric("Test accuracy", f'{result["test_accuracy"]:.1%}')
-            b.metric("Weighted F1", f'{result["f1_weighted"]:.1%}')
-            c.metric("Epochs trained", result["epochs_trained"])
-            st.write("**Network dimensions**")
-            st.json({"input_layer_features":result["input_dim"],"hidden_layers":result["hidden_layers"],"output_layer_classes":result["output_dim"],"class_names":result["classes"]})
-            st.code(result["mlflow_run_id"])
-            st.caption("MLflow experiment: AgriVision-PyTorch-Crop-Classifier · two learning-rate trials are logged as separate runs.")
-            st.write("**Hyperparameter search results**")
-            st.dataframe(pd.DataFrame(result.get("tuning_trials", [])), use_container_width=True)
-            st.write("**Best hyperparameters**")
-            st.json(result.get("best_hyperparameters", {}))
-        except Exception as exc: st.error(f"Training failed: {exc}")
-    result = report("pytorch_evaluation.json")
+            with st.spinner("Extracting, validating, cleaning and saving the repository CSV..."):
+                clean_df, etl_meta = run_api_etl()
+            st.session_state["p3_clean_df"] = clean_df
+            st.session_state["p3_etl_meta"] = etl_meta
+            st.session_state.pop("p3_network_summary", None)
+            st.success("Pipeline completed. Cleaned data is ready.")
+        except Exception as exc:
+            st.error(f"Pipeline failed: {type(exc).__name__}: {exc}")
+
+    clean_df = st.session_state.get("p3_clean_df")
+    etl_meta = st.session_state.get("p3_etl_meta")
+    if etl_meta:
+        if etl_meta.get("api_warning"):
+            st.warning("FastAPI connection note: " + str(etl_meta["api_warning"]) + " The repository ETL fallback was used.")
+        metrics = st.columns(4)
+        metrics[0].metric("Source rows", f'{etl_meta.get("raw_rows", 0):,}')
+        metrics[1].metric("Clean rows", f'{etl_meta.get("clean_rows", 0):,}')
+        metrics[2].metric("Duplicates removed", f'{etl_meta.get("duplicates_removed", 0):,}')
+        metrics[3].metric("Crop classes", len(etl_meta.get("classes", [])))
+        st.caption(f"Mode: {etl_meta.get('api_transport', 'FastAPI')} · Saved: {etl_meta.get('saved_csv', 'not reported')} · Reload verified: {etl_meta.get('reload_verified', False)}")
+    if clean_df is None:
+        st.info("Start with Run Pipeline. Training and network construction become available after extraction.")
+    else:
+        with st.expander("Preview cleaned training data", expanded=False):
+            st.dataframe(clean_df.head(25), use_container_width=True)
+            st.download_button("Download cleaned CSV", clean_df.to_csv(index=False), "crop_recommendation_clean.csv", "text/csv", key="p3_download_clean")
+
+    if build_clicked:
+        if clean_df is None:
+            st.warning("Run Pipeline first so the architecture uses the real cleaned data.")
+        else:
+            try:
+                from src.config import FEATURES, TARGET
+                from src.preprocessing import build_preprocessor
+                from src.pytorch_model import CropMLP
+                prep = build_preprocessor()
+                transformed = prep.fit_transform(clean_df[FEATURES])
+                input_dim = int(transformed.shape[1])
+                class_names = sorted(clean_df[TARGET].astype(str).unique().tolist())
+                network = CropMLP(input_dim, len(class_names))
+                parameter_count = sum(p.numel() for p in network.parameters() if p.requires_grad)
+                st.session_state["p3_network_summary"] = {
+                    "input_features": input_dim, "hidden_1": 128, "hidden_2": 64,
+                    "output_classes": len(class_names), "class_names": class_names,
+                    "parameters": int(parameter_count)
+                }
+                st.success("PyTorch network constructed successfully.")
+            except Exception as exc:
+                st.error(f"Network construction failed: {type(exc).__name__}: {exc}")
+
+    network_summary = st.session_state.get("p3_network_summary")
+    if network_summary:
+        st.markdown("### Neural network architecture")
+        st.caption("Layer dimensions are calculated from the cleaned dataset, including one-hot encoded soil texture.")
+        layer_cols = st.columns([1, .22, 1, .22, 1, .22, 1])
+        specs = [
+            ("INPUT LAYER", f'{network_summary["input_features"]} features', "N · P · K · temperature · humidity · pH · rainfall · soil texture"),
+            ("HIDDEN LAYER 1", "128 neurons", "Linear + ReLU + BatchNorm + Dropout 0.25"),
+            ("HIDDEN LAYER 2", "64 neurons", "Linear + ReLU + BatchNorm + Dropout 0.15"),
+            ("OUTPUT LAYER", f'{network_summary["output_classes"]} classes', "One logit for each crop label"),
+        ]
+        for i, (heading, dimension, detail) in enumerate(specs):
+            with layer_cols[i * 2]:
+                st.markdown(
+                    f'<div style="min-height:175px;padding:15px 9px;border:2px solid #94A3B8;border-radius:14px;background:#F8FAFC;text-align:center">'
+                    f'<div style="font-size:12px;font-weight:800;color:#475569">{heading}</div>'
+                    f'<div style="font-size:25px;font-weight:900;color:#0F172A;margin:17px 0 10px">{dimension}</div>'
+                    f'<div style="font-size:12px;line-height:1.45;color:#475569">{detail}</div></div>',
+                    unsafe_allow_html=True
+                )
+            if i < 3:
+                with layer_cols[i * 2 + 1]:
+                    st.markdown("<div style='text-align:center;padding-top:65px;font-size:28px;font-weight:800;color:#64748B'>→</div>", unsafe_allow_html=True)
+        st.info(f'Trainable parameters: {network_summary["parameters"]:,} · Output labels: {", ".join(network_summary["class_names"])}')
+        st.code(f'Input({network_summary["input_features"]}) → Dense(128) → Dense(64) → Output({network_summary["output_classes"]})', language="text")
+        with st.expander("Explain the layers"):
+            st.markdown("""
+            - Input layer: seven numeric measurements plus encoded soil-texture features.
+            - Hidden layer 1: 128 neurons learn feature combinations. ReLU adds non-linearity; BatchNorm stabilizes activations; Dropout helps reduce overfitting.
+            - Hidden layer 2: 64 neurons learn more compact patterns.
+            - Output layer: one logit per crop class. CrossEntropyLoss trains from logits; softmax converts logits into probabilities for prediction.
+            """)
+
+    epochs = st.slider("Maximum training epochs", 10, 160, 60, 10, key="p3_epochs")
+    batch = st.selectbox("Batch size", [16, 32, 64, 128], index=2, key="p3_batch")
+    patience = st.slider("Early-stopping patience", 3, 20, 10, key="p3_patience")
+    if train_clicked:
+        if clean_df is None:
+            st.warning("Run Pipeline first. The network must train on the cleaned CSV.")
+        else:
+            try:
+                with st.spinner("Training PyTorch models and recording MLflow experiments..."):
+                    result = tune_pytorch(df=clean_df, epochs=epochs, batch_size=batch, patience=patience)
+                st.session_state["p3_training_result"] = result
+                st.success("Training completed. Best checkpoint and MLflow runs were saved.")
+            except Exception as exc:
+                st.error(f"Model training failed: {type(exc).__name__}: {exc}")
+
+    result = st.session_state.get("p3_training_result") or report("pytorch_evaluation.json")
     if result:
-        a,b,c = st.columns(3)
-        a.metric("Saved test accuracy", f'{result["test_accuracy"]:.1%}')
-        b.metric("Saved weighted F1", f'{result["f1_weighted"]:.1%}')
+        st.markdown("### Model evaluation")
+        a, b, c, d = st.columns(4)
+        a.metric("Held-out accuracy", f'{result["test_accuracy"]:.1%}')
+        b.metric("Weighted F1", f'{result["f1_weighted"]:.1%}')
         c.metric("Epochs trained", result["epochs_trained"])
-        st.json({"input_dim":result.get("input_dim"),"hidden_layers":result.get("hidden_layers"),"output_dim":result.get("output_dim"),"mlflow_run_id":result.get("mlflow_run_id")})
-        path = REPORTS / "pytorch_loss_curve.png"
-        if path.exists(): st.image(str(path), caption="PyTorch training and validation loss")
+        d.metric("Best validation loss", f'{result["best_validation_loss"]:.4f}')
+        st.write("Best hyperparameters")
+        st.json(result.get("best_hyperparameters", {"learning_rate": result.get("learning_rate"), "weight_decay": result.get("weight_decay")}))
+        if result.get("tuning_trials"):
+            st.write("Hyperparameter tuning trials")
+            st.dataframe(pd.DataFrame(result["tuning_trials"]), use_container_width=True)
+        st.caption("MLflow run ID: " + str(result.get("mlflow_run_id", "see experiment table below")))
+        loss_path = REPORTS / "pytorch_loss_curve.png"
+        if loss_path.exists():
+            st.image(str(loss_path), caption="Training and validation loss")
+    else:
+        st.info("No trained PyTorch model yet. Use Train Model after running the pipeline.")
+
+    with st.expander("Viva explanation: DataLoader, tensor shapes and training loop"):
+        st.markdown("""
+        - Dataset stores feature tensors and integer class labels; DataLoader creates mini-batches.
+        - Input batch shape: (batch_size, input_features); labels shape: (batch_size,).
+        - Network output shape: (batch_size, number_of_crop_classes).
+        - zero_grad clears previous gradients; forward calculates logits; CrossEntropyLoss calculates classification loss.
+        - backward calculates gradients; optimizer.step updates the weights.
+        - Validation uses model.eval() and torch.no_grad() so gradients are not stored and dropout is disabled.
+        - Early stopping retains the checkpoint with the lowest validation loss. The held-out test set is reserved for final evaluation.
+        """)
+
     try:
         mlflow.set_tracking_uri("sqlite:///" + (ROOT / "mlflow.db").as_posix())
-        mlflow_runs = mlflow.search_runs(
-            experiment_names=["AgriVision-PyTorch-Crop-Classifier"],
-            order_by=["metrics.test_accuracy DESC"],
-        )
-        if not mlflow_runs.empty:
-            st.subheader("MLflow experiment comparison")
-            visible = [c for c in ["run_id","params.learning_rate","params.weight_decay","metrics.test_accuracy","metrics.f1_weighted","metrics.validation_loss"] if c in mlflow_runs.columns]
-            st.dataframe(mlflow_runs[visible].head(10), use_container_width=True)
-            st.caption("The prediction helper loads the best run's logged PyTorch model from MLflow before predicting.")
+        runs = mlflow.search_runs(experiment_names=["AgriVision-PyTorch-Crop-Classifier"], order_by=["metrics.test_accuracy DESC"])
+        if not runs.empty:
+            st.markdown("### MLflow experiment tracking")
+            visible = [c for c in ["run_id", "params.learning_rate", "params.weight_decay", "metrics.test_accuracy", "metrics.f1_weighted", "metrics.validation_loss"] if c in runs.columns]
+            st.dataframe(runs[visible].head(10), use_container_width=True)
         else:
-            st.info("Train the network to create MLflow runs.")
+            st.caption("MLflow runs appear here after training.")
     except Exception as exc:
-        st.warning(f"MLflow run comparison is not available yet: {exc}")
+        st.warning(f"MLflow tracking is not available yet: {exc}")
 
     st.divider()
-    st.subheader("🌾 Predict with the trained deep-learning network")
-    st.caption("Enter new field measurements. The trained PyTorch network returns its predicted crop and confidence.")
+    st.subheader("Live prediction")
+    st.caption("Enter a new field sample after training to get a crop recommendation.")
     with st.form("phase3_pytorch_prediction_form"):
-        p1,p2,p3 = st.columns(3)
+        p1, p2, p3 = st.columns(3)
         with p1:
             pred_n = st.number_input("Nitrogen (N)", min_value=0.0, max_value=300.0, value=80.0, key="p3_n")
             pred_p = st.number_input("Phosphorus (P)", min_value=0.0, max_value=300.0, value=45.0, key="p3_p")
@@ -460,20 +521,17 @@ elif page == "Phase 3 · PyTorch + MLflow":
             pred_ph = st.number_input("Soil pH", min_value=0.0, max_value=14.0, value=6.5, key="p3_ph")
         with p3:
             pred_rain = st.number_input("Rainfall (mm)", min_value=0.0, max_value=1000.0, value=150.0, key="p3_rain")
-            pred_soil = st.selectbox("Soil texture", ["Clay Loam","Silt Loam","Loam","Sandy Loam","Sandy","Heavy Clay"], key="p3_soil")
+            pred_soil = st.selectbox("Soil texture", ["Clay Loam", "Silt Loam", "Loam", "Sandy Loam", "Sandy", "Heavy Clay"], key="p3_soil")
         predict_submitted = st.form_submit_button("🧠 Predict with PyTorch", type="primary")
     if predict_submitted:
         try:
-            values = {
-                "N":pred_n,"P":pred_p,"K":pred_k,"temperature":pred_temp,
-                "humidity":pred_humidity,"ph":pred_ph,"rainfall":pred_rain,
-                "soil_texture":pred_soil
-            }
+            values = {"N": pred_n, "P": pred_p, "K": pred_k, "temperature": pred_temp, "humidity": pred_humidity, "ph": pred_ph, "rainfall": pred_rain, "soil_texture": pred_soil}
             prediction = predict_pytorch(values)
             st.success("Neural network recommendation: " + prediction["prediction"])
             st.metric("Prediction confidence", f'{prediction["confidence"]:.2%}')
         except Exception as exc:
-            st.error(f"PyTorch prediction unavailable: {exc}. Train the neural network first.")
+            st.error(f"PyTorch prediction unavailable: {exc}. Run the pipeline and train the model first.")
+
 
 elif page == "Prediction Studio":
     st.subheader("Manual crop recommendation")
