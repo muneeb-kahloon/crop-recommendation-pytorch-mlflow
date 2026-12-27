@@ -4,10 +4,12 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import APIKeyHeader
 
 ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env")
 CSV_PATH = Path(os.getenv("CROP_CSV_PATH", str(ROOT / "data/raw/crop_recommendation.csv"))).expanduser()
 API_KEY = os.getenv("FASTAPI_API_KEY", "")
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
