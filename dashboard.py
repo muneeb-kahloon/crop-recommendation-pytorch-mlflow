@@ -267,6 +267,30 @@ elif page == "Phase 3 · PyTorch + MLflow":
     st.code("Input (n features) → Linear(n, 128) → ReLU → BatchNorm → Dropout\n"
             "→ Linear(128, 64) → ReLU → BatchNorm → Dropout\n"
             "→ Linear(64, number of crop classes) → Output logits", language="text")
+    st.graphviz_chart("""
+    digraph CropMLP {
+      rankdir=LR;
+      graph [bgcolor="transparent", nodesep="0.35", ranksep="0.65"];
+      node [shape=ellipse, style=filled, fontname="Arial", fontsize=10, color="#64748b"];
+      edge [color="#94a3b8", arrowsize=0.5];
+      subgraph cluster_input { label="INPUT LAYER"; color="#60a5fa"; style="rounded";
+        i1 [label="N, P, K"]; i2 [label="Temp, Humidity"]; i3 [label="pH, Rainfall"]; i4 [label="Soil texture\n(encoded)"];
+      }
+      subgraph cluster_h1 { label="HIDDEN LAYER 1 · 128"; color="#a78bfa"; style="rounded";
+        h11 [label="Neuron 1"]; h12 [label="Neuron 2"]; h13 [label="..."]; h14 [label="Neuron 128"];
+      }
+      subgraph cluster_h2 { label="HIDDEN LAYER 2 · 64"; color="#c084fc"; style="rounded";
+        h21 [label="Neuron 1"]; h22 [label="Neuron 2"]; h23 [label="..."]; h24 [label="Neuron 64"];
+      }
+      subgraph cluster_out { label="OUTPUT LAYER"; color="#34d399"; style="rounded";
+        o1 [label="Crop class 1"]; o2 [label="Crop class 2"]; o3 [label="..."]; o4 [label="Crop class N"];
+      }
+      i1 -> h11; i2 -> h12; i3 -> h13; i4 -> h14;
+      h11 -> h21; h12 -> h22; h13 -> h23; h14 -> h24;
+      h21 -> o1; h22 -> o2; h23 -> o3; h24 -> o4;
+    }
+    """, use_container_width=True)
+    st.caption("Conceptual layer diagram; the trained model uses fully connected weights between every neuron in adjacent layers.")
     epochs = st.slider("Maximum epochs", 10, 200, 80, 10)
     batch = st.selectbox("Batch size", [16,32,64,128], index=2)
     patience = st.slider("Early-stopping patience", 3, 25, 12)
