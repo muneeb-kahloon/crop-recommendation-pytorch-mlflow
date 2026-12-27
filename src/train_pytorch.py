@@ -1,63 +1,132 @@
-import json,joblib
+import json
+import joblib
 import numpy as np
 import torch
+import mlflow
 from torch import nn
-from torch.utils.data import DataLoader,TensorDataset
+from torch.utils.data import DataLoader, TensorDataset
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder
-from sklearn.metrics import accuracy_score,precision_recall_fscore_support,classification_report,confusion_matrix
-from src.config import ARTIFACTS,REPORTS,FEATURES,TARGET,SEED
-from src.data import load_processed,run_etl
+from sklearn.metrics import accuracy_score, precision_recall_fscore_support, classification_report, confusion_matrix
+from src.config import ROOT, ARTIFACTS, REPORTS, FEATURES, TARGET, SEED
+from src.data import load_processed, run_etl
 from src.preprocessing import build_preprocessor
 from src.pytorch_model import CropMLP
 
-def train_pytorch(df=None,epochs=80,batch_size=64,patience=12):
-    df=load_processed() if df is None else df
-    torch.manual_seed(SEED); np.random.seed(SEED)
-    device=torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    X,y=df[FEATURES],df[TARGET].astype(str)
-    Xtrain,Xtest,ytrain,ytest=train_test_split(X,y,test_size=.2,random_state=SEED,stratify=y)
-    Xa,Xv,ya,yv=train_test_split(Xtrain,ytrain,test_size=.15,random_state=SEED,stratify=ytrain)
-    prep=build_preprocessor(); xa=prep.fit_transform(Xa).astype(np.float32); xv=prep.transform(Xv).astype(np.float32); xt=prep.transform(Xtest).astype(np.float32)
-    enc=LabelEncoder(); ya=enc.fit_transform(ya); yv=enc.transform(yv); yt=enc.transform(ytest)
-    def make_loader(a,b,shuffle):
-        ds=TensorDataset(torch.tensor(np.asarray(a),dtype=torch.float32),torch.tensor(np.asarray(b),dtype=torch.long))
-        return DataLoader(ds,batch_size=batch_size,shuffle=shuffle,num_workers=0,drop_last=bool(shuffle and len(ds)>batch_size))
-    train_loader=make_loader(xa,ya,True); val_loader=make_loader(xv,yv,False)
-    model=CropMLP(xa.shape[1],len(enc.classes_)).to(device); optimizer=torch.optim.Adam(model.parameters(),lr=.001,weight_decay=1e-4); loss_fn=nn.CrossEntropyLoss()
-    best=float("inf"); best_state=None; wait=0; history={"train_loss":[],"validation_loss":[]}
-    for epoch in range(epochs):
-        model.train(); tl=[]
-        for xb,yb in train_loader:
-            xb,yb=xb.to(device),yb.to(device); optimizer.zero_grad(); loss=loss_fn(model(xb),yb); loss.backward(); optimizer.step(); tl.append(loss.item())
-        model.eval(); vl=[]
+def train_pytorch(df=None, epochs=80, batch_size=64, patience=12):
+    df = load_processed() if df is None else df
+    torch.manual_seed(SEED)
+    np.random.seed(SEED)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    X, y = df[FEATURES], df[TARGET].astype(str)
+    if y.nunique() < 2:
+        raise ValueError("At least two crop classes are required for neural-network training.")
+    Xtrain, Xtest, ytrain, ytest = train_test_split(X, y, test_size=.2, random_state=SEED, stratify=y)
+    Xa, Xv, ya, yv = train_test_split(Xtrain, ytrain, test_size=.15, random_state=SEED, stratify=ytrain)
+    prep = build_preprocessor()
+    xa = prep.fit_transform(Xa).astype(np.float32)
+    xv = prep.transform(Xv).astype(np.float32)
+    xt = prep.transform(Xtest).astype(np.float32)
+    enc = LabelEncoder()
+    ya = enc.fit_transform(ya)
+    yv = enc.transform(yv)
+    yt = enc.transform(ytest)
+    def make_loader(a, b, shuffle):
+        ds = TensorDataset(torch.tensor(np.asarray(a), dtype=torch.float32), torch.tensor(np.asarray(b), dtype=torch.long))
+        return DataLoader(ds, batch_size=batch_size, shuffle=shuffle, num_workers=0, drop_last=bool(shuffle and len(ds)>batch_size))
+    train_loader = make_loader(xa, ya, True)
+    val_loader = make_loader(xv, yv, False)
+    model = CropMLP(xa.shape[1], len(enc.classes_)).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=.001, weight_decay=1e-4)
+    loss_fn = nn.CrossEntropyLoss()
+    best, best_state, wait = float("inf"), None, 0
+    history = {"train_loss": [], "validation_loss": []}
+    mlflow.set_tracking_uri((ROOT / "mlruns").as_uri())
+    mlflow.set_experiment("AgriVision-PyTorch-Crop-Classifier")
+    with mlflow.start_run(run_name="CropMLP") as active_run:
+        mlflow.log_params({
+            "architecture":"MLP: input -> 128 -> 64 -> output",
+            "input_dim":int(xa.shape[1]), "hidden_layer_1":128, "hidden_layer_2":64,
+            "output_dim":int(len(enc.classes_)), "activation":"ReLU",
+            "optimizer":"Adam", "learning_rate":0.001, "loss":"CrossEntropyLoss",
+            "dropout_1":0.25, "dropout_2":0.15, "batch_size":int(batch_size),
+            "max_epochs":int(epochs), "early_stopping_patience":int(patience),
+            "seed":int(SEED), "device":str(device)
+        })
+        for epoch in range(epochs):
+            model.train()
+            train_losses = []
+            for xb, yb in train_loader:
+                xb, yb = xb.to(device), yb.to(device)
+                optimizer.zero_grad()
+                loss = loss_fn(model(xb), yb)
+                loss.backward()
+                optimizer.step()
+                train_losses.append(loss.item())
+            model.eval()
+            val_losses = []
+            with torch.no_grad():
+                for xb, yb in val_loader:
+                    val_losses.append(loss_fn(model(xb.to(device)), yb.to(device)).item())
+            train_loss = float(np.mean(train_losses))
+            val_loss = float(np.mean(val_losses))
+            history["train_loss"].append(train_loss)
+            history["validation_loss"].append(val_loss)
+            mlflow.log_metric("train_loss", train_loss, step=epoch + 1)
+            mlflow.log_metric("validation_loss", val_loss, step=epoch + 1)
+            if val_loss < best:
+                best = val_loss
+                best_state = {k:v.detach().cpu().clone() for k,v in model.state_dict().items()}
+                wait = 0
+            else:
+                wait += 1
+            if wait >= patience:
+                break
+        if best_state is None:
+            raise RuntimeError("No valid neural-network checkpoint was produced.")
+        model.load_state_dict(best_state)
+        model.eval()
         with torch.no_grad():
-            for xb,yb in val_loader: vl.append(loss_fn(model(xb.to(device)),yb.to(device)).item())
-        tr=float(np.mean(tl)); va=float(np.mean(vl)); history["train_loss"].append(tr); history["validation_loss"].append(va)
-        if va<best:
-            best=va; best_state={k:v.detach().cpu().clone() for k,v in model.state_dict().items()}; wait=0
-        else: wait+=1
-        if wait>=patience: break
-    if best_state is None: raise RuntimeError("No valid checkpoint was produced.")
-    model.load_state_dict(best_state); model.eval()
-    with torch.no_grad(): pred_idx=model(torch.tensor(np.asarray(xt),dtype=torch.float32).to(device)).argmax(1).cpu().numpy()
-    pred=enc.inverse_transform(pred_idx); labels=enc.classes_.tolist()
-    p,r,f,_=precision_recall_fscore_support(ytest,pred,average="weighted",zero_division=0)
-    report={"task":"multiclass_classification","device":str(device),"epochs_trained":len(history["train_loss"]),
-      "test_accuracy":float(accuracy_score(ytest,pred)),"precision_weighted":float(p),"recall_weighted":float(r),"f1_weighted":float(f),
-      "classification_report":classification_report(ytest,pred,output_dict=True,zero_division=0),
-      "classes":labels,"confusion_matrix":confusion_matrix(ytest,pred,labels=labels).tolist(),"history":history}
-    torch.save({"state_dict":model.cpu().state_dict(),"input_dim":int(xa.shape[1]),"classes":labels},ARTIFACTS/"pytorch_crop_model.pt")
-    joblib.dump(prep,ARTIFACTS/"pytorch_preprocessor.joblib")
-    (ARTIFACTS/"pytorch_classes.json").write_text(json.dumps(labels,indent=2),encoding="utf-8")
-    (REPORTS/"pytorch_evaluation.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    fig,ax=plt.subplots(figsize=(8,5)); ax.plot(history["train_loss"],label="Train"); ax.plot(history["validation_loss"],label="Validation")
-    ax.set_xlabel("Epoch"); ax.set_ylabel("Cross-entropy"); ax.legend(); fig.tight_layout()
-    fig.savefig(REPORTS/"pytorch_loss_curve.png",dpi=140); plt.close(fig)
+            pred_idx = model(torch.tensor(np.asarray(xt), dtype=torch.float32).to(device)).argmax(1).cpu().numpy()
+        pred = enc.inverse_transform(pred_idx)
+        labels = enc.classes_.tolist()
+        precision, recall, f1, _ = precision_recall_fscore_support(ytest, pred, average="weighted", zero_division=0)
+        test_accuracy = float(accuracy_score(ytest, pred))
+        report = {
+            "task":"multiclass_classification", "device":str(device),
+            "epochs_trained":len(history["train_loss"]), "test_accuracy":test_accuracy,
+            "precision_weighted":float(precision), "recall_weighted":float(recall), "f1_weighted":float(f1),
+            "classification_report":classification_report(ytest, pred, output_dict=True, zero_division=0),
+            "classes":labels, "confusion_matrix":confusion_matrix(ytest, pred, labels=labels).tolist(),
+            "history":history, "input_dim":int(xa.shape[1]), "hidden_layers":[128,64],
+            "output_dim":int(len(labels)), "mlflow_run_id":active_run.info.run_id,
+            "mlflow_experiment":"AgriVision-PyTorch-Crop-Classifier"
+        }
+        checkpoint = ARTIFACTS / "pytorch_crop_model.pt"
+        torch.save({"state_dict":model.cpu().state_dict(), "input_dim":int(xa.shape[1]), "classes":labels}, checkpoint)
+        joblib.dump(prep, ARTIFACTS / "pytorch_preprocessor.joblib")
+        (ARTIFACTS / "pytorch_classes.json").write_text(json.dumps(labels, indent=2), encoding="utf-8")
+        evaluation_path = REPORTS / "pytorch_evaluation.json"
+        evaluation_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(8,5))
+        ax.plot(history["train_loss"], label="Train")
+        ax.plot(history["validation_loss"], label="Validation")
+        ax.set_xlabel("Epoch"); ax.set_ylabel("Cross-entropy"); ax.legend()
+        fig.tight_layout()
+        curve_path = REPORTS / "pytorch_loss_curve.png"
+        fig.savefig(curve_path, dpi=140)
+        plt.close(fig)
+        mlflow.log_metrics({"test_accuracy":test_accuracy, "precision_weighted":float(precision),
+                            "recall_weighted":float(recall), "f1_weighted":float(f1),
+                            "epochs_trained":float(len(history["train_loss"]))})
+        mlflow.log_artifact(str(checkpoint), artifact_path="model")
+        mlflow.log_artifact(str(evaluation_path), artifact_path="evaluation")
+        mlflow.log_artifact(str(curve_path), artifact_path="evaluation")
     return report
 
-if __name__=="__main__":
-    run_etl(); print(train_pytorch()["test_accuracy"])
+if __name__ == "__main__":
+    run_etl()
+    print(train_pytorch()["test_accuracy"])

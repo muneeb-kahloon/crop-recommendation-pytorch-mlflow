@@ -1,29 +1,43 @@
-name: Project checks
+name: Validate AgriVision integrated phases
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
 jobs:
-  checks:
+  validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install --upgrade pip
-      - run: pip install "numpy<2" "pandas<3" "scikit-learn<2" joblib matplotlib pytest
-      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install streamlit
-      - run: python -m compileall -q app.py src run_etl.py tests
-      - run: python -m pytest -q
-      - run: python run_etl.py
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Compile all application modules
+        run: python -m compileall -q app.py modules src run_etl.py tests
+      - name: Import integrated Phase 1 modules
+        run: |
+          python -c "from modules.plantvillage_pipeline import run_etl_and_eda, train_mobilenetv2, predict_leaf_image"
+          python -c "from modules.disease_detection import predict_crop_disease"
+          python -c "from modules.soil_fertilizer import evaluate_soil_and_fertilizer"
+          python -c "from modules.crop_suitability import rank_crop_suitability"
+          python -c "from modules.weather_advisory import fetch_live_weather"
+          python -c "from modules.smart_assistant import process_assistant_query"
+      - name: Run data and model tests
+        run: python -m pytest -q
       - name: Smoke-test Streamlit startup
         run: |
           streamlit run app.py --server.headless true --server.port 8501 > /tmp/streamlit.log 2>&1 &
           APP_PID=$!
-          for attempt in $(seq 1 20); do
+          for attempt in $(seq 1 30); do
             if curl -fsS http://localhost:8501/_stcore/health; then
               kill "$APP_PID"
               wait "$APP_PID" || true

@@ -11,8 +11,15 @@ __pycache__/
 Thumbs.db
 artifacts/*.joblib
 artifacts/*.pt
+artifacts/*.keras
+artifacts/*.h5
 reports/*.json
 reports/*.png
 reports/*.csv
+mlruns/
+models/*.keras
+models/*.h5
 data/processed/*
 !data/processed/.gitkeep
+data/raw/uploaded_dataset/
+data/raw/plantvillage_upload.zip

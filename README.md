@@ -1,68 +1,104 @@
-# AgriVision — Integrated Crop Recommendation AI
+# AgriVision AI — Integrated Phase 1, Phase 2 and Phase 3
 
-This repository integrates the available Phase 1 crop recommendation data with ETL, EDA, scikit-learn and PyTorch in one Streamlit application.
+A single Streamlit application that combines the original AgriVision Phase 1 agriculture features, Phase 2 machine-learning workflows, and Phase 3 PyTorch neural-network training with MLflow experiment tracking.
 
-## Dataset task (important)
+## Project phases
 
-The committed Phase 1 CSV contains **1,750 rows, eight input features and a categorical `label` with seven crop classes**. This is a **multiclass crop recommendation** task, not numeric crop-yield regression. No yield-in-tonnes prediction is claimed because the source dataset has no numeric yield target.
+### Phase 1 — Dataset extraction, cleaning, EDA and smart farming
+- PlantVillage ZIP upload or local folder discovery.
+- Image verification, corrupted-image skipping, RGB conversion and class-distribution export.
+- Original crop disease classifier. The original Phase 1 model is downloaded from the public source repository on first use and SHA-1 Git-blob integrity is verified.
+- Soil pH and fertilizer guidance, crop suitability ranking, weather advisory and rule-based farming assistant.
+- Tabular crop recommendation CSV ETL and EDA reports.
 
-## Phases
+PlantVillage image layout:
+```text
+data/raw/PlantVillage/
+  Tomato___Early_blight/
+    image1.jpg
+    image2.jpg
+  Tomato___healthy/
+    image1.jpg
+    image2.jpg
+```
+The app also accepts a ZIP with this class-folder structure. The dataset is not included in GitHub; upload your own PlantVillage dataset. ETL does not need an API key or a user-supplied CSV.
 
-1. **ETL and EDA:** schema validation, numeric coercion, missing-value handling through model pipelines, duplicate removal, cleaned CSV export, descriptive statistics, class distribution and numeric correlation chart.
-2. **Scikit-learn:** training-only imputation/scaling/one-hot pipeline; Random Forest, Extra Trees, Gradient Boosting and Logistic Regression; accuracy, weighted precision/recall/F1, confusion matrix, comparison graph and saved best pipeline.
-3. **PyTorch:** multilayer perceptron, DataLoader batches, train/validation/test partitions, Adam, cross entropy, dropout, batch normalization, early stopping, reproducible seed, automatic GPU/CPU selection, checkpoint and loss graph.
+### Phase 2 — Machine learning
+- Scikit-learn: Random Forest, Extra Trees, Gradient Boosting and Logistic Regression with preprocessing fitted on training data only.
+- MobileNetV2 transfer learning for PlantVillage image classification.
+- Held-out evaluation, confusion matrix, metrics, model artifacts and manual prediction interfaces.
 
-The Streamlit app provides overview, ETL, EDA, training, manual predictions from each model and metric comparison.
+### Phase 3 — PyTorch + MLflow
+The crop recommendation network is a multilayer perceptron (MLP):
+```text
+Input layer:       n transformed features
+Hidden layer 1:    Linear(n, 128) → ReLU → BatchNorm → Dropout(0.25)
+Hidden layer 2:    Linear(128, 64) → ReLU → BatchNorm → Dropout(0.15)
+Output layer:      Linear(64, number of crop classes)
+```
+- DataLoader mini-batches, Adam optimizer and CrossEntropyLoss.
+- Stratified train/validation/test partitions and validation-based early stopping.
+- Automatic CUDA GPU or CPU selection and reproducible seed.
+- MLflow logs architecture/training parameters, per-epoch train/validation loss, held-out metrics, model checkpoint and evaluation artifacts.
+- Model, preprocessor, class names, evaluation JSON and loss graph are saved under `artifacts/` and `reports/`.
 
-## Features and target
+## Dataset task and limitations
+The bundled crop recommendation dataset has eight input features and a categorical `label` target with seven crop classes. This is **multiclass crop recommendation**, not numeric crop-yield regression. No yield-in-tonnes prediction is claimed because the dataset has no numeric yield target. PlantVillage image classification is a separate workflow.
 
-Numeric inputs: `N`, `P`, `K`, `temperature`, `humidity`, `ph`, `rainfall`. Categorical input: `soil_texture`. Target: `label`. Classes: Rice, Wheat, Maize, Mango, Tomato, Potato and Pepper Bell.
+Model confidence and image predictions are decision-support outputs, not a replacement for field measurements, soil testing or qualified agronomic advice.
 
-The raw CSV was copied from the Phase 1 repository to `data/raw/crop_recommendation.csv`. No synthetic records or fabricated performance metrics are used.
+## Install and run (Python 3.11 recommended)
 
-## Install and run
-
-Python 3.10+ recommended.
-
-```bash
+```powershell
 python -m venv .venv
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
-# macOS/Linux
-source .venv/bin/activate
+.venv\\Scripts\\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Run individual phases:
-
+Run individual tabular workflows:
 ```bash
 python run_etl.py
 python -m src.train_sklearn
 python -m src.train_pytorch
 ```
 
-Training is explicit; it does not run on app startup. Artifacts and reports are generated locally under `artifacts/` and `reports/`.
+Training is started explicitly from the app or command line; it does not run automatically at startup.
 
-## Output files
+## MLflow experiment tracking
+Training writes an MLflow file-store under `./mlruns`. After training locally, open a second terminal in the project folder and run:
 
-- `data/processed/crop_recommendation_clean.csv`
-- `reports/etl_report.json`, `reports/eda_summary.json`
-- `reports/class_distribution.png`, `reports/correlation_heatmap.png`
-- `artifacts/sklearn_best_pipeline.joblib`
-- `reports/sklearn_evaluation.json`, comparison CSV and plots
-- `artifacts/pytorch_crop_model.pt`, `artifacts/pytorch_preprocessor.joblib`
-- `reports/pytorch_evaluation.json`, `reports/pytorch_loss_curve.png`
+```bash
+mlflow ui --backend-store-uri ./mlruns --host 127.0.0.1 --port 5000
+```
 
-Generated models and reports are git-ignored; reproduce them using the commands above.
+Then open http://127.0.0.1:5000. The Streamlit Cloud filesystem is temporary, so MLflow runs created in a Cloud session are not durable across restarts. For persistent tracking, configure a remote MLflow tracking server and artifact store.
 
-## Phase 1 source limitations
+## Streamlit Community Cloud
+- Repository: `muneeb-kahloon/crop-recommendation-pytorch-mlflow`
+- Branch: `main`
+- Main file: `app.py`
+- Python: `3.11`
 
-The source repository also contained image disease-detection code and PlantVillage training scripts. Its tracked tree did not include the raw PlantVillage image directory. The image model and legacy image workflow are not claimed as operational in this integrated release. The target project focuses on the available crop recommendation CSV and its tabular ETL/EDA/ML/DL path.
+TensorFlow CPU 2.18.1 requires a compatible Python runtime; use Python 3.11 for this integrated requirements set. PyTorch training on Streamlit Cloud may be slow or memory-limited; for larger datasets or longer runs, train locally or on a suitable compute service and deploy the resulting artifacts.
 
-## Reproducibility and limitations
+## Optional weather API key
+Only live weather retrieval needs an OpenWeather API key. Local `.env`:
+```env
+OPENWEATHER_API_KEY=your_key_here
+```
+Streamlit Cloud Secrets:
+```toml
+OPENWEATHER_API_KEY = "your_key_here"
+```
+Never commit real API keys, `.env` files or Streamlit secrets.
 
-Random seed is 42. Imputers, scaling and one-hot encoding are fitted only on training partitions and reused for test and inference. Since the target is categorical, classification metrics are used instead of regression metrics. Predictions reflect the dataset's patterns and should not replace soil testing or qualified agronomic advice.
-
-For true crop-yield forecasting, provide a dataset with a numeric yield target and relevant location/season context.
+## Main folders
+- `app.py` — integrated Streamlit navigation and user interface.
+- `modules/` — original Phase 1 agronomy/disease modules and PlantVillage ETL / MobileNetV2 utilities.
+- `database/` — original Phase 1 class map, disease/agronomic/fertilizer JSON data and crop CSV.
+- `src/` — tabular ETL, EDA, scikit-learn, PyTorch model, training and prediction.
+- `artifacts/` — generated model checkpoints and preprocessors (git-ignored).
+- `reports/` — generated metrics, EDA and plots (git-ignored).
+- `mlruns/` — local MLflow experiment tracking store (git-ignored).
