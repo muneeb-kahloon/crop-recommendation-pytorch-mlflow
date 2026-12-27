@@ -41,7 +41,8 @@ def train_pytorch(df=None, epochs=80, batch_size=64, patience=12):
     loss_fn = nn.CrossEntropyLoss()
     best, best_state, wait = float("inf"), None, 0
     history = {"train_loss": [], "validation_loss": []}
-    mlflow.set_tracking_uri((ROOT / "mlruns").as_uri())
+    mlflow_db = ROOT / "mlflow.db"
+    mlflow.set_tracking_uri("sqlite:///" + mlflow_db.as_posix())
     mlflow.set_experiment("AgriVision-PyTorch-Crop-Classifier")
     with mlflow.start_run(run_name="CropMLP") as active_run:
         mlflow.log_params({
