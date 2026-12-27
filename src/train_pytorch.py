@@ -120,6 +120,7 @@ def train_pytorch(df=None, epochs=80, batch_size=64, patience=12, learning_rate=
         curve_path = REPORTS / "pytorch_loss_curve.png"
         fig.savefig(curve_path, dpi=140)
         plt.close(fig)
+        mlflow.log_metric("best_validation_loss", float(best))
         mlflow.log_metrics({"test_accuracy":test_accuracy, "precision_weighted":float(precision),
                             "recall_weighted":float(recall), "f1_weighted":float(f1),
                             "epochs_trained":float(len(history["train_loss"]))})
