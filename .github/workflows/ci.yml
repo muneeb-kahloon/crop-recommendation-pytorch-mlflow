@@ -22,7 +22,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Compile all application modules
-        run: python -m compileall -q app.py modules src run_etl.py tests
+        run: python -m compileall -q app.py dashboard.py api csv_pipeline.py modules src run_etl.py tests
       - name: Import integrated Phase 1 modules
         run: |
           python -c "from modules.plantvillage_pipeline import run_etl_and_eda, train_mobilenetv2, predict_leaf_image"
