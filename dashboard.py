@@ -415,6 +415,8 @@ elif page == "Phase 3 · PyTorch + MLflow":
     if build_clicked:
         if clean_df is None:
             st.warning("Run Pipeline first so the architecture uses the real cleaned data.")
+        elif not st.session_state.get("p3_ml_training_result"):
+            st.warning("Complete Step 2 — Train Model (Phase 2 ML) — before building and training the Phase 3 neural network.")
         else:
             try:
                 from src.config import FEATURES, TARGET
