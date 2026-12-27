@@ -1,0 +1,121 @@
+"""Validated weather retrieval and rule-based agricultural advisory."""
+import os
+import requests
+from pydantic import BaseModel, Field
+
+
+class WeatherDataSchema(BaseModel):
+    city: str
+    temperature: float = Field(ge=-50.0, le=60.0)
+    humidity: float = Field(ge=0.0, le=100.0)
+    wind_speed: float = Field(ge=0.0)
+    description: str
+
+
+def validate_weather_payload(data_dict):
+    return WeatherDataSchema(**data_dict).model_dump()
+
+
+def _get_openweather_api_key():
+    """Read the key from local environment or Streamlit Cloud secrets."""
+    for env_name in ("OPENWEATHER_API_KEY", "OPEN_WEATHER_API_KEY"):
+        value = os.getenv(env_name, "").strip()
+        if value:
+            return value
+
+    try:
+        import streamlit as st
+        for secret_name in ("OPENWEATHER_API_KEY", "OPEN_WEATHER_API_KEY"):
+            value = st.secrets.get(secret_name, "")
+            if value:
+                return str(value).strip()
+    except Exception:
+        # Streamlit secrets may not exist during local scripts/tests.
+        pass
+    return ""
+
+
+def fetch_live_weather(city_name="Lahore", api_key=None):
+    api_key = (api_key or _get_openweather_api_key()).strip()
+    if not api_key:
+        return {
+            "success": False,
+            "error": (
+                "OpenWeather API key is not configured. Set "
+                "OPENWEATHER_API_KEY in .env or Streamlit Secrets."
+            ),
+        }
+
+    url = "https://api.openweathermap.org/data/2.5/weather"
+    try:
+        response = requests.get(
+            url,
+            params={"q": city_name, "appid": api_key, "units": "metric"},
+            timeout=10,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        validated = validate_weather_payload({
+            "city": payload.get("name", city_name),
+            "temperature": float(payload["main"]["temp"]),
+            "humidity": float(payload["main"]["humidity"]),
+            "wind_speed": float(payload["wind"]["speed"]),
+            "description": payload["weather"][0]["description"].title(),
+        })
+        validated["success"] = True
+        return validated
+    except Exception:
+        return {
+            "success": False,
+            "error": "Weather service unavailable. Check the city name, API key, and network connection.",
+        }
+
+
+def generate_weather_advisory(
+    crop_type="General Crops",
+    manual_weather="Normal",
+    soil_moisture="Optimal",
+    live_weather=None,
+    *args,
+    **kwargs,
+):
+    temp = (
+        float(live_weather.get("temperature", 25.0))
+        if isinstance(live_weather, dict)
+        else 25.0
+    )
+    humidity = (
+        float(live_weather.get("humidity", 50.0))
+        if isinstance(live_weather, dict)
+        else 50.0
+    )
+    advisories = []
+
+    if temp > 35.0:
+        advisories.append(
+            f"High temperature detected ({temp:.1f}°C). Monitor crop water needs and heat stress."
+        )
+    elif temp < 15.0:
+        advisories.append(
+            f"Cool temperature detected ({temp:.1f}°C). Monitor young plants for cold stress."
+        )
+    else:
+        advisories.append(
+            f"Temperature is {temp:.1f}°C; conditions may be suitable for active growth."
+        )
+
+    if humidity > 75.0:
+        advisories.append(
+            f"High humidity ({humidity:.1f}%) can increase fungal disease risk; inspect foliage."
+        )
+    else:
+        advisories.append(
+            f"Humidity is {humidity:.1f}%; continue routine crop monitoring."
+        )
+
+    if soil_moisture in ("Low", "Dry"):
+        advisories.append(
+            "Soil moisture is low; check field conditions and plan irrigation if needed."
+        )
+
+    return advisories
