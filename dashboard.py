@@ -347,15 +347,15 @@ elif page == "Phase 2 · MobileNetV2":
 
 elif page == "Phase 3 · PyTorch + MLflow":
     st.subheader("Phase 3 — Deep Learning Studio")
-    st.caption("Repository CSV → cleaned data → network design → training → MLflow → live prediction.")
+    st.caption("One dashboard for all three phases: Phase 1 CSV ETL + EDA → Phase 2 scikit-learn training → Phase 3 PyTorch neural network + MLflow + prediction.")
 
     action_cols = st.columns(3)
     with action_cols[0]:
-        run_clicked = st.button("1. 🚀 Run Pipeline", type="primary", use_container_width=True, key="p3_run_pipeline")
+        run_clicked = st.button("1. 🚀 Run Pipeline (Phase 1 ETL + EDA)", type="primary", use_container_width=True, key="p3_run_pipeline")
     with action_cols[1]:
-        train_clicked = st.button("2. 🧠 Train Model", use_container_width=True, key="p3_train_model")
+        train_clicked = st.button("2. 🧠 Train Model (Phase 2 ML)", use_container_width=True, key="p3_train_model")
     with action_cols[2]:
-        build_clicked = st.button("3. 🏗️ Build Neural Networks", use_container_width=True, key="p3_build_network")
+        build_clicked = st.button("3. 🏗️ Build Neural Networks (Phase 3 DL)", use_container_width=True, key="p3_build_network")
 
     if run_clicked:
         try:
@@ -368,9 +368,10 @@ elif page == "Phase 3 · PyTorch + MLflow":
             }
             st.session_state.pop("p3_network_summary", None)
             st.session_state.pop("p3_training_result", None)
-            st.success("Pipeline completed. Cleaned data is ready; previous model results were cleared to prevent stale evaluations.")
+            st.session_state.pop("p3_ml_training_result", None)
+            st.success("Phase 1 ETL + EDA completed. The cleaned repository CSV is ready for Phase 2 and Phase 3.")
         except Exception as exc:
-            for stale_key in ("p3_clean_df", "p3_etl_meta", "p3_eda_summary", "p3_network_summary", "p3_training_result"):
+            for stale_key in ("p3_clean_df", "p3_etl_meta", "p3_eda_summary", "p3_network_summary", "p3_training_result", "p3_ml_training_result"):
                 st.session_state.pop(stale_key, None)
             st.error(f"Pipeline failed: {type(exc).__name__}: {exc}")
 
@@ -405,6 +406,12 @@ elif page == "Phase 3 · PyTorch + MLflow":
             st.dataframe(clean_df.head(25), use_container_width=True)
             st.download_button("Download cleaned CSV", clean_df.to_csv(index=False), "crop_recommendation_clean.csv", "text/csv", key="p3_download_clean")
 
+    ml_result = st.session_state.get("p3_ml_training_result")
+    if ml_result:
+        st.markdown("### Phase 2 — Scikit-learn model evaluation")
+        st.metric("Best Phase 2 model", ml_result["best_model"])
+        st.dataframe(pd.DataFrame(ml_result["metrics"]), use_container_width=True)
+
     if build_clicked:
         if clean_df is None:
             st.warning("Run Pipeline first so the architecture uses the real cleaned data.")
@@ -426,7 +433,14 @@ elif page == "Phase 3 · PyTorch + MLflow":
                     "output_classes": len(class_names), "class_names": class_names,
                     "parameters": int(parameter_count)
                 }
-                st.success("PyTorch network constructed successfully.")
+                st.success("Phase 3 neural network constructed from the cleaned Phase 1 dataset.")
+                with st.spinner("Training the PyTorch neural network and logging the experiment to MLflow..."):
+                    from src.train_pytorch import train_pytorch
+                    dl_result = train_pytorch(
+                        df=clean_df, epochs=epochs, batch_size=batch, patience=patience
+                    )
+                st.session_state["p3_training_result"] = dl_result
+                st.success("Phase 3 deep-learning training completed. Checkpoint and MLflow run saved.")
             except Exception as exc:
                 st.error(f"Network construction failed: {type(exc).__name__}: {exc}")
 
@@ -478,15 +492,16 @@ elif page == "Phase 3 · PyTorch + MLflow":
     patience = st.slider("Early-stopping patience", 3, 20, 10, key="p3_patience")
     if train_clicked:
         if clean_df is None:
-            st.warning("Run Pipeline first. The network must train on the cleaned CSV.")
+            st.warning("Run Pipeline first. Phase 2 must train on the cleaned CSV.")
         else:
             try:
-                with st.spinner("Training PyTorch models and recording MLflow experiments..."):
-                    result = tune_pytorch(df=clean_df, epochs=epochs, batch_size=batch, patience=patience)
-                st.session_state["p3_training_result"] = result
-                st.success("Training completed. Best checkpoint and MLflow runs were saved.")
+                with st.spinner("Phase 2: training and evaluating scikit-learn models on the cleaned ETL data..."):
+                    from src.train_sklearn import train_models
+                    ml_result = train_models(df=clean_df)
+                st.session_state["p3_ml_training_result"] = ml_result
+                st.success("Phase 2 scikit-learn training completed. Best model: " + ml_result["best_model"])
             except Exception as exc:
-                st.error(f"Model training failed: {type(exc).__name__}: {exc}")
+                st.error(f"Phase 2 model training failed: {type(exc).__name__}: {exc}")
 
     # Only show results trained in this active Streamlit session; do not present an old report as a fresh run.
     result = st.session_state.get("p3_training_result")
