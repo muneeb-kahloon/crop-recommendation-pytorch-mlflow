@@ -1,6 +1,6 @@
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-RAW_DATA=ROOT/"data/raw/crop_recommendation.csv"
+RAW_DATA=ROOT/"database/crop_recommendation.csv"
 PROCESSED=ROOT/"data/processed"
 ARTIFACTS=ROOT/"artifacts"
 REPORTS=ROOT/"reports"
