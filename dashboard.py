@@ -363,8 +363,9 @@ elif page == "Phase 3 · PyTorch + MLflow":
                 clean_df, etl_meta = run_api_etl()
             st.session_state["p3_clean_df"] = clean_df
             st.session_state["p3_etl_meta"] = etl_meta
-            from src.eda import create_eda
-            st.session_state["p3_eda_summary"] = create_eda(clean_df)
+            st.session_state["p3_eda_summary"] = {
+                "shape": [len(clean_df), len(clean_df.columns)]
+            }
             st.session_state.pop("p3_network_summary", None)
             st.session_state.pop("p3_training_result", None)
             st.success("Pipeline completed. Cleaned data is ready; previous model results were cleared to prevent stale evaluations.")
@@ -487,7 +488,8 @@ elif page == "Phase 3 · PyTorch + MLflow":
             except Exception as exc:
                 st.error(f"Model training failed: {type(exc).__name__}: {exc}")
 
-    result = st.session_state.get("p3_training_result") or report("pytorch_evaluation.json")
+    # Only show results trained in this active Streamlit session; do not present an old report as a fresh run.
+    result = st.session_state.get("p3_training_result")
     if result:
         st.markdown("### Model evaluation")
         a, b, c, d = st.columns(4)
