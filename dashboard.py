@@ -292,19 +292,8 @@ elif page == "Data & ETL":
     except Exception as exc: st.warning(str(exc))
 
 elif page == "Exploratory Analysis":
-    st.subheader("Phase 1 — Tabular exploratory data analysis")
-    if st.button("Generate EDA reports and graphs"):
-        try:
-            df,_ = run_api_etl(); summary = create_eda(df); st.success("EDA reports created."); st.json({"shape":summary["shape"],"class_counts":summary["class_counts"]})
-        except Exception as exc: st.error(str(exc))
-    summary = report("eda_summary.json")
-    if summary:
-        a,b = st.columns(2); a.metric("Rows",summary["shape"][0]); b.metric("Columns",summary["shape"][1])
-        st.write("Crop label distribution"); st.json(summary["class_counts"])
-        for filename in ["class_distribution.png","correlation_heatmap.png"]:
-            path = REPORTS / filename
-            if path.exists(): st.image(str(path), caption=filename)
-    else: st.info("Generate the EDA report to view graphs.")
+    from modules.eda_pipeline import render_eda_dashboard
+    render_eda_dashboard()
 
 elif page == "Phase 2 · Scikit-learn":
     st.subheader("Phase 2 — Traditional machine learning")
@@ -370,7 +359,8 @@ elif page == "Phase 3 · PyTorch + MLflow":
             st.session_state["p3_clean_df"] = clean_df
             st.session_state["p3_etl_meta"] = etl_meta
             st.session_state.pop("p3_network_summary", None)
-            st.success("Pipeline completed. Cleaned data is ready.")
+            st.session_state.pop("p3_training_result", None)
+            st.success("Pipeline completed. Cleaned data is ready; previous model results were cleared to prevent stale evaluations.")
         except Exception as exc:
             st.error(f"Pipeline failed: {type(exc).__name__}: {exc}")
 
@@ -403,11 +393,13 @@ elif page == "Phase 3 · PyTorch + MLflow":
                 prep = build_preprocessor()
                 transformed = prep.fit_transform(clean_df[FEATURES])
                 input_dim = int(transformed.shape[1])
+                feature_names = prep.get_feature_names_out().tolist()
                 class_names = sorted(clean_df[TARGET].astype(str).unique().tolist())
                 network = CropMLP(input_dim, len(class_names))
                 parameter_count = sum(p.numel() for p in network.parameters() if p.requires_grad)
                 st.session_state["p3_network_summary"] = {
-                    "input_features": input_dim, "hidden_1": 128, "hidden_2": 64,
+                    "input_features": input_dim, "feature_names": feature_names,
+                    "hidden_1": 128, "hidden_2": 64,
                     "output_classes": len(class_names), "class_names": class_names,
                     "parameters": int(parameter_count)
                 }
@@ -417,35 +409,45 @@ elif page == "Phase 3 · PyTorch + MLflow":
 
     network_summary = st.session_state.get("p3_network_summary")
     if network_summary:
-        st.markdown("### Neural network architecture")
-        st.caption("Layer dimensions are calculated from the cleaned dataset, including one-hot encoded soil texture.")
-        layer_cols = st.columns([1, .22, 1, .22, 1, .22, 1])
-        specs = [
-            ("INPUT LAYER", f'{network_summary["input_features"]} features', "N · P · K · temperature · humidity · pH · rainfall · soil texture"),
-            ("HIDDEN LAYER 1", "128 neurons", "Linear + ReLU + BatchNorm + Dropout 0.25"),
-            ("HIDDEN LAYER 2", "64 neurons", "Linear + ReLU + BatchNorm + Dropout 0.15"),
-            ("OUTPUT LAYER", f'{network_summary["output_classes"]} classes', "One logit for each crop label"),
+        st.markdown("### Actual PyTorch neural-network architecture")
+        st.caption("This is a neuron-level view of the model built from the cleaned dataset. Every circle is a neuron and every connecting line represents a dense trainable connection.")
+        from src.network_diagram import draw_network_architecture
+        architecture_fig = draw_network_architecture(
+            network_summary["feature_names"],
+            network_summary["class_names"],
+            hidden_sizes=(network_summary["hidden_1"], network_summary["hidden_2"]),
+        )
+        st.pyplot(architecture_fig, use_container_width=True)
+        import matplotlib.pyplot as plt
+        plt.close(architecture_fig)
+        layer_cols = st.columns(4)
+        layer_specs = [
+            ("INPUT", f'{network_summary["input_features"]} neurons', "Scaled numeric values + one-hot soil texture"),
+            ("HIDDEN 1", "128 neurons", "Linear → ReLU → BatchNorm → Dropout(0.25)"),
+            ("HIDDEN 2", "64 neurons", "Linear → ReLU → BatchNorm → Dropout(0.15)"),
+            ("OUTPUT", f'{network_summary["output_classes"]} neurons', "One logit for each crop class"),
         ]
-        for i, (heading, dimension, detail) in enumerate(specs):
-            with layer_cols[i * 2]:
-                st.markdown(
-                    f'<div style="min-height:175px;padding:15px 9px;border:2px solid #94A3B8;border-radius:14px;background:#F8FAFC;text-align:center">'
-                    f'<div style="font-size:12px;font-weight:800;color:#475569">{heading}</div>'
-                    f'<div style="font-size:25px;font-weight:900;color:#0F172A;margin:17px 0 10px">{dimension}</div>'
-                    f'<div style="font-size:12px;line-height:1.45;color:#475569">{detail}</div></div>',
-                    unsafe_allow_html=True
-                )
-            if i < 3:
-                with layer_cols[i * 2 + 1]:
-                    st.markdown("<div style='text-align:center;padding-top:65px;font-size:28px;font-weight:800;color:#64748B'>→</div>", unsafe_allow_html=True)
-        st.info(f'Trainable parameters: {network_summary["parameters"]:,} · Output labels: {", ".join(network_summary["class_names"])}')
-        st.code(f'Input({network_summary["input_features"]}) → Dense(128) → Dense(64) → Output({network_summary["output_classes"]})', language="text")
-        with st.expander("Explain the layers"):
+        for col, (heading, dimension, detail) in zip(layer_cols, layer_specs):
+            with col:
+                st.markdown(f"**{heading}**")
+                st.metric(dimension, "Layer")
+                st.caption(detail)
+        st.info(f'Trainable parameters: {network_summary["parameters"]:,} · Output classes: {", ".join(network_summary["class_names"])}')
+        with st.expander("Exact PyTorch layer sequence and explanation"):
+            st.code(
+                f'Linear({network_summary["input_features"]}, 128) → ReLU → BatchNorm1d(128) → Dropout(0.25)\n'
+                'Linear(128, 64) → ReLU → BatchNorm1d(64) → Dropout(0.15)\n'
+                f'Linear(64, {network_summary["output_classes"]})',
+                language="text",
+            )
             st.markdown("""
-            - Input layer: seven numeric measurements plus encoded soil-texture features.
-            - Hidden layer 1: 128 neurons learn feature combinations. ReLU adds non-linearity; BatchNorm stabilizes activations; Dropout helps reduce overfitting.
-            - Hidden layer 2: 64 neurons learn more compact patterns.
-            - Output layer: one logit per crop class. CrossEntropyLoss trains from logits; softmax converts logits into probabilities for prediction.
+            - **Input layer:** one value for every transformed feature; soil texture is one-hot encoded.
+            - **Hidden layer 1:** 128 neurons learn combinations of the input features.
+            - **ReLU:** adds non-linearity so the network can learn more than a linear relationship.
+            - **Batch normalization:** normalizes hidden activations during training.
+            - **Dropout:** randomly deactivates a proportion of hidden units during training to help reduce overfitting.
+            - **Hidden layer 2:** 64 neurons learn a compact representation.
+            - **Output layer:** one logit for each crop class. CrossEntropyLoss consumes logits; softmax is applied only to produce prediction probabilities.
             """)
 
     epochs = st.slider("Maximum training epochs", 10, 160, 60, 10, key="p3_epochs")
