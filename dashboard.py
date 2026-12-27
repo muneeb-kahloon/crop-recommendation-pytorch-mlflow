@@ -25,9 +25,11 @@ st.markdown('<div class="hero"><h1>🌱 AgriVision AI — Smart Agriculture</h1>
 PAGES = [
     "Dashboard Overview",
     "Phase 1 Dataset ETL",
+    "PlantVillage Image ETL",
     "Crop Disease Detection",
     "AI Farming Assistant",
     "EDA & Data Pipeline",
+    "Phase 1 Agronomic EDA",
     "Phase 2 Model Training",
     "Phase 2 MobileNetV2",
     "Phase 3 Deep Learning",
@@ -37,9 +39,11 @@ PAGES = [
 PAGE_MAP = {
     "Dashboard Overview":"Overview",
     "Phase 1 Dataset ETL":"Data & ETL",
+    "PlantVillage Image ETL":"Phase 1 · PlantVillage ETL",
     "Crop Disease Detection":"Phase 1 · Disease Detection",
     "AI Farming Assistant":"Phase 1 · Farming Assistant",
     "EDA & Data Pipeline":"Exploratory Analysis",
+    "Phase 1 Agronomic EDA":"Phase 1 · Agronomic EDA",
     "Phase 2 Model Training":"Phase 2 · Scikit-learn",
     "Phase 2 MobileNetV2":"Phase 2 · MobileNetV2",
     "Phase 3 Deep Learning":"Phase 3 · PyTorch + MLflow",
