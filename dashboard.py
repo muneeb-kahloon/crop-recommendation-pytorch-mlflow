@@ -11,52 +11,81 @@ from src.predict import predict_sklearn, predict_pytorch
 from api_client import run_csv_pipeline_via_api
 
 st.set_page_config(page_title="AgriVision AI | Phase 3 Deep Learning", page_icon="🌱", layout="wide")
-st.markdown("""<style>
-.block-container{max-width:1320px;padding-top:1.2rem;padding-bottom:2rem}
-.hero{padding:25px 28px;border-radius:18px;background:linear-gradient(120deg,#123b2b,#18734c);color:white;margin-bottom:18px}
-.hero h1{color:white;margin:0;font-size:2rem}.hero p{color:#d8f5e5;margin:7px 0 0;font-size:1rem}
-[data-testid="stMetric"]{background:#ffffff;padding:13px;border:1px solid #e5eee8;border-radius:12px}
-[data-testid="stSidebar"]{background:#f4f8f5}
-.stButton>button[kind="primary"]{background:#16834b;border-color:#16834b}
-.section-card{padding:16px 18px;border:1px solid #dce9df;border-radius:14px;background:#fbfefc;margin:8px 0 16px}
-</style>""", unsafe_allow_html=True)
-st.markdown('<div class="hero"><h1>🌱 AgriVision AI — Smart Agriculture</h1><p>Phase 1 · Data & EDA　 |　 Phase 2 · Machine Learning　 |　 Phase 3 · Deep Learning + MLflow</p></div>', unsafe_allow_html=True)
+st.markdown("""
+    <div class="hero-light">
+        <h1>🌱 AgriVision AI — Enterprise Smart Agriculture Suite</h1>
+        <p>Integrated agricultural intelligence · Dataset ETL · EDA · Machine Learning · Deep Learning</p>
+    </div>
+""", unsafe_allow_html=True)
 
-PAGES = [
-    "Dashboard Overview",
-    "Phase 1 Dataset ETL",
-    "PlantVillage Image ETL",
-    "Crop Disease Detection",
-    "AI Farming Assistant",
-    "EDA & Data Pipeline",
-    "Phase 1 Agronomic EDA",
-    "Phase 2 Model Training",
-    "Phase 2 MobileNetV2",
-    "Phase 3 Deep Learning",
-    "Prediction Studio",
-    "Model Comparison",
-]
-PAGE_MAP = {
-    "Dashboard Overview":"Overview",
-    "Phase 1 Dataset ETL":"Data & ETL",
-    "PlantVillage Image ETL":"Phase 1 · PlantVillage ETL",
-    "Crop Disease Detection":"Phase 1 · Disease Detection",
-    "AI Farming Assistant":"Phase 1 · Farming Assistant",
-    "EDA & Data Pipeline":"Exploratory Analysis",
-    "Phase 1 Agronomic EDA":"Phase 1 · Agronomic EDA",
-    "Phase 2 Model Training":"Phase 2 · Scikit-learn",
-    "Phase 2 MobileNetV2":"Phase 2 · MobileNetV2",
-    "Phase 3 Deep Learning":"Phase 3 · PyTorch + MLflow",
-    "Prediction Studio":"Prediction Studio",
-    "Model Comparison":"Model Comparison",
-}
+
 with st.sidebar:
-    st.markdown("### 🌿 AgriVision Workspace")
-    st.caption("MAIN MENU")
-    selected_page = st.radio("Navigate", PAGES, label_visibility="collapsed")
-    page = PAGE_MAP[selected_page]
-    st.divider()
-    st.caption("Crop recommendation is a classification task. The dataset predicts crop labels, not numeric yield.")
+    st.markdown("""
+        <div class="brand-wrap">
+            <div>
+                <div class="brand-title">AgriVision <span class="brand-pill">AI</span></div>
+                <div class="brand-tag">Enterprise Smart<br>Agriculture Platform</div>
+            </div>
+        </div>
+    """, unsafe_allow_html=True)
+    st.markdown("---")
+    nav_items = [
+        "📊  Dashboard Overview",
+        "🤖  AI Farming Assistant",
+        "🌿  Crop Disease Detection",
+        "🧪  Soil pH & Health Analysis",
+        "💊  Fertilizer Recommendations",
+        "🌤️  Climate & Weather Advice",
+        "🌾  Crop Suitability Guidance",
+        "ℹ️  About Project",
+        "📊  EDA & Data Pipeline",
+        "🧹  Phase 1 Dataset ETL",
+        "🖼️  PlantVillage Image ETL",
+        "🧠  Phase 2 Model Training & Prediction",
+        "🧠  Phase 2 MobileNetV2",
+        "🔬  Phase 3 Deep Learning & MLflow",
+        "🎯  Prediction Studio",
+        "📈  Model Comparison",
+    ]
+    NAV_TO_PAGE = {
+        nav_items[0]:"Overview",
+        nav_items[1]:"Phase 1 · Farming Assistant",
+        nav_items[2]:"Phase 1 · Disease Detection",
+        nav_items[3]:"Phase 1 · Farming Assistant",
+        nav_items[4]:"Phase 1 · Farming Assistant",
+        nav_items[5]:"Phase 1 · Farming Assistant",
+        nav_items[6]:"Phase 1 · Farming Assistant",
+        nav_items[7]:"Overview",
+        nav_items[8]:"Exploratory Analysis",
+        nav_items[9]:"Data & ETL",
+        nav_items[10]:"Phase 1 · PlantVillage ETL",
+        nav_items[11]:"Phase 2 · Scikit-learn",
+        nav_items[12]:"Phase 2 · MobileNetV2",
+        nav_items[13]:"Phase 3 · PyTorch + MLflow",
+        nav_items[14]:"Prediction Studio",
+        nav_items[15]:"Model Comparison",
+    }
+    if "nav_page" not in st.session_state:
+        st.session_state.nav_page = nav_items[0]
+    st.markdown('<div class="nav-heading">Main Menu</div>', unsafe_allow_html=True)
+    for i, item in enumerate(nav_items):
+        active = st.session_state.nav_page == item
+        if st.button(item, key=f"phase3_nav_{i}", use_container_width=True,
+                     type="primary" if active else "secondary"):
+            st.session_state.nav_page = item
+            st.rerun()
+    navigation = st.session_state.nav_page
+    page = NAV_TO_PAGE[navigation]
+    st.markdown("---")
+    st.markdown("""
+        <div style="background-color:#F1F5F9;border:1px solid #CBD5E1;padding:.85rem;border-radius:12px;color:#334155;font-size:.85rem;line-height:1.7;">
+            <span class="status-dot"></span><b>System Status:</b> Ready<br>
+            <b>Model Core:</b> PyTorch + MLflow
+        </div>
+    """, unsafe_allow_html=True)
+
+nav_key = navigation.strip()
+
 
 def report(name):
     path = REPORTS / name
@@ -179,6 +208,34 @@ def show_farming_tools():
                 st.warning(weather.get("error","Weather data unavailable."))
 
 if page == "Overview":
+    st.markdown("""
+        <div class="hero-light">
+            <h1>📊 Smart Agriculture Dashboard</h1>
+            <p>Integrated AI platform for crop data preparation, agronomic analysis, machine learning and deep learning predictions.</p>
+        </div>
+    """, unsafe_allow_html=True)
+    st.markdown("""
+        <div class="stat-strip">
+            <div class="stat-tile"><div class="stat-value">3</div><div class="stat-label">Integrated project phases</div></div>
+            <div class="stat-tile"><div class="stat-value">PyTorch</div><div class="stat-label">Deep learning framework</div></div>
+            <div class="stat-tile"><div class="stat-value">MLflow</div><div class="stat-label">Experiment tracking</div></div>
+            <div class="stat-tile"><div class="stat-value">CSV</div><div class="stat-label">Shared crop dataset</div></div>
+        </div>
+    """, unsafe_allow_html=True)
+    st.markdown('<div class="section-title">Agricultural AI Modules</div>', unsafe_allow_html=True)
+    cards = [
+        ("🧹","Phase 1 · Dataset ETL","Extract and clean the repository crop CSV."),
+        ("📊","EDA & Data Pipeline","Explore crop classes, feature distributions and correlations."),
+        ("🧠","Phase 2 · Model Training","Train and evaluate the Scikit-learn baseline."),
+        ("🔬","Phase 3 · Deep Learning","Train a PyTorch neural network and track experiments."),
+        ("🎯","Prediction Studio","Compare predictions from trained models."),
+        ("🖼️","PlantVillage Image ETL","Keep leaf-image processing separate from crop CSV ETL."),
+    ]
+    cols=st.columns(3)
+    for idx,(icon,title,desc) in enumerate(cards):
+        with cols[idx%3]:
+            st.markdown(f'<div class="agri-card module-card"><h3>{icon} {title}</h3><p>{desc}</p></div>',unsafe_allow_html=True)
+
     st.subheader("Three connected development phases")
     a,b,c = st.columns(3)
     a.metric("Phases", "3"); b.metric("Model families", "3+"); c.metric("Main app", "Streamlit")
