@@ -415,17 +415,23 @@ elif page == "Phase 3 · PyTorch + MLflow":
             st.dataframe(clean_df.head(25), use_container_width=True)
             st.download_button("Download cleaned CSV", clean_df.to_csv(index=False), "crop_recommendation_clean.csv", "text/csv", key="p3_download_clean")
 
-    ml_result = st.session_state.get("p3_ml_training_result")
+    # Accept Phase 2 training performed either in this integrated dashboard or on
+    # the dedicated Phase 2 page. The saved model + evaluation report are authoritative.
+    from src.config import ARTIFACTS
+    ml_result = st.session_state.get("p3_ml_training_result") or report("sklearn_evaluation.json")
+    phase2_model_exists = (ARTIFACTS / "sklearn_best_pipeline.joblib").exists() and ml_result is not None
     if ml_result:
         st.markdown("### Phase 2 — Scikit-learn model evaluation")
         st.metric("Best Phase 2 model", ml_result["best_model"])
         st.dataframe(pd.DataFrame(ml_result["metrics"]), use_container_width=True)
+        if phase2_model_exists:
+            st.success("Phase 2 model found on disk. You do not need to train Random Forest again.")
 
     if build_clicked:
         if clean_df is None:
             st.warning("Run Pipeline first so the architecture uses the real cleaned data.")
-        elif not st.session_state.get("p3_ml_training_result"):
-            st.warning("Complete Step 2 — Train Model (Phase 2 ML) — before building and training the Phase 3 neural network.")
+        elif not phase2_model_exists:
+            st.warning("Phase 2 model artifact was not found. Train the Scikit-learn model once, then return here.")
         else:
             try:
                 from src.config import FEATURES, TARGET
