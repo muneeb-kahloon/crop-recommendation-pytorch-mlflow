@@ -7,10 +7,10 @@ from pydantic import BaseModel,ConfigDict,Field
 from pydantic_settings import BaseSettings,SettingsConfigDict
 from csv_pipeline import run_csv_pipeline
 class ApiSettings(BaseSettings):
-    fastapi_api_key:str=Field(min_length=24,validation_alias="FASTAPI_API_KEY")
+    fastapi_api_key:str=Field(default="",validation_alias="FASTAPI_API_KEY")
     model_config=SettingsConfigDict(env_file=".env",extra="ignore")
 settings=ApiSettings()
-app=FastAPI(title="AgriVision CSV Pipeline API",description="Validated crop CSV ETL API",version="3.0.0")
+app=FastAPI(title="AgriVision CSV Pipeline API",description="Validated crop CSV ETL API",version="3.0.1")
 class CropRecord(BaseModel):
     model_config=ConfigDict(extra="forbid")
     N:float=Field(ge=0); P:float=Field(ge=0); K:float=Field(ge=0)
@@ -21,6 +21,8 @@ class PipelineResponse(BaseModel):
     columns:list[str]; classes:list[str]; missing_after_cleaning:dict[str,int]; saved_csv:str
     records:list[CropRecord]
 def require_api_key(x_api_key:str|None=Header(default=None,alias="X-API-Key")):
+    if len(settings.fastapi_api_key)<24:
+        raise HTTPException(status_code=503,detail="Set FASTAPI_API_KEY in this Streamlit app's Secrets.")
     if not x_api_key or not hmac.compare_digest(x_api_key,settings.fastapi_api_key):
         raise HTTPException(status_code=401,detail="Missing or invalid API key.")
 @app.get("/health")
