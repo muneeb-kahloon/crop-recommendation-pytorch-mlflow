@@ -131,53 +131,124 @@ def run_etl_and_eda(source_dir: Path | None = None) -> dict:
     return report
 
 def train_mobilenetv2(epochs: int = 5, batch_size: int = 16, image_size: int = 224) -> dict:
+    """Train MobileNetV2 using a TensorFlow-native image pipeline.
+
+    Avoids Keras' directory loader/Pillow copy-mode edge cases on Streamlit Cloud.
+    """
     import tensorflow as tf
+    import random
+
     data_dir = PROCESSED_ROOT / "PlantVillage"
     if not data_dir.exists():
-        raise FileNotFoundError("Run Phase 1 ETL and EDA before training.")
-    folders = sorted(p for p in data_dir.iterdir() if p.is_dir())
-    if len(folders) < 2:
-        raise ValueError("At least two image classes are required.")
-    for folder in folders:
-        count = sum(f.is_file() and f.suffix.lower() in EXTS for f in folder.iterdir())
-        if count < 2:
-            raise ValueError("Each class needs at least two images: " + folder.name)
-    train_ds = tf.keras.utils.image_dataset_from_directory(
-        data_dir, validation_split=.2, subset="training", seed=42,
-        image_size=(image_size, image_size), batch_size=batch_size, label_mode="categorical")
-    val_ds = tf.keras.utils.image_dataset_from_directory(
-        data_dir, validation_split=.2, subset="validation", seed=42,
-        image_size=(image_size, image_size), batch_size=batch_size, label_mode="categorical")
-    names = train_ds.class_names
-    train_ds = train_ds.prefetch(tf.data.AUTOTUNE)
-    val_ds = val_ds.prefetch(tf.data.AUTOTUNE)
+        raise FileNotFoundError("Run PlantVillage image ETL before training MobileNetV2.")
+
+    class_dirs = sorted(p for p in data_dir.iterdir() if p.is_dir() and p.name != "__MACOSX")
+    class_names = [p.name for p in class_dirs]
+    if len(class_names) < 2:
+        raise ValueError("At least two PlantVillage image classes are required.")
+
+    paths, labels = [], []
+    for label, folder in enumerate(class_dirs):
+        class_files = [
+            p for p in folder.iterdir()
+            if p.is_file() and p.suffix.lower() in EXTS
+        ]
+        if len(class_files) < 2:
+            raise ValueError(f"Class '{folder.name}' needs at least two valid images.")
+        paths.extend(str(p) for p in class_files)
+        labels.extend([label] * len(class_files))
+
+    # Deterministic, class-wise split: every class appears in train and validation.
+    rng = random.Random(42)
+    train_paths, train_labels, val_paths, val_labels = [], [], [], []
+    for label in range(len(class_names)):
+        pairs = [(p, y) for p, y in zip(paths, labels) if y == label]
+        rng.shuffle(pairs)
+        split_at = max(1, min(len(pairs) - 1, int(len(pairs) * 0.8)))
+        train_pairs, val_pairs = pairs[:split_at], pairs[split_at:]
+        train_paths.extend(p for p, _ in train_pairs)
+        train_labels.extend(y for _, y in train_pairs)
+        val_paths.extend(p for p, _ in val_pairs)
+        val_labels.extend(y for _, y in val_pairs)
+
+    def decode_image(path, label):
+        raw = tf.io.read_file(path)
+        image = tf.io.decode_image(raw, channels=3, expand_animations=False)
+        image.set_shape([None, None, 3])
+        image = tf.image.resize(image, [image_size, image_size])
+        image = tf.cast(image, tf.float32)
+        return image, tf.one_hot(label, depth=len(class_names))
+
+    def make_dataset(file_paths, file_labels, training):
+        ds = tf.data.Dataset.from_tensor_slices((file_paths, file_labels))
+        if training:
+            ds = ds.shuffle(len(file_paths), seed=42, reshuffle_each_iteration=True)
+        ds = ds.map(decode_image, num_parallel_calls=tf.data.AUTOTUNE)
+        ds = ds.batch(batch_size).prefetch(tf.data.AUTOTUNE)
+        return ds
+
+    train_ds = make_dataset(train_paths, train_labels, True)
+    val_ds = make_dataset(val_paths, val_labels, False)
+
+    # Pretrained MobileNetV2 feature extractor and a trainable classification head.
     base = tf.keras.applications.MobileNetV2(
-        input_shape=(image_size, image_size, 3), include_top=False, weights="imagenet")
+        input_shape=(image_size, image_size, 3),
+        include_top=False,
+        weights="imagenet",
+    )
     base.trainable = False
-    inputs = tf.keras.Input((image_size, image_size, 3))
+    inputs = tf.keras.Input(shape=(image_size, image_size, 3), name="leaf_image")
     x = tf.keras.applications.mobilenet_v2.preprocess_input(inputs)
     x = base(x, training=False)
-    x = tf.keras.layers.GlobalAveragePooling2D()(x)
-    x = tf.keras.layers.Dropout(.2)(x)
-    outputs = tf.keras.layers.Dense(len(names), activation="softmax")(x)
-    model = tf.keras.Model(inputs, outputs)
-    model.compile(optimizer="adam", loss="categorical_crossentropy", metrics=["accuracy"])
-    history = model.fit(train_ds, validation_data=val_ds, epochs=int(epochs))
+    x = tf.keras.layers.GlobalAveragePooling2D(name="global_average_pooling")(x)
+    x = tf.keras.layers.Dropout(0.25, name="dropout")(x)
+    outputs = tf.keras.layers.Dense(len(class_names), activation="softmax", name="disease_classes")(x)
+    model = tf.keras.Model(inputs, outputs, name="PlantVillage_MobileNetV2")
+    model.compile(
+        optimizer=tf.keras.optimizers.Adam(learning_rate=1e-3),
+        loss="categorical_crossentropy",
+        metrics=["accuracy"],
+    )
+
+    callbacks = [
+        tf.keras.callbacks.EarlyStopping(
+            monitor="val_loss", patience=3, restore_best_weights=True
+        ),
+    ]
+    history = model.fit(
+        train_ds,
+        validation_data=val_ds,
+        epochs=int(epochs),
+        callbacks=callbacks,
+        verbose=1,
+    )
+
     model_path = MODEL_DIR / "plantvillage_mobilenetv2.keras"
     model.save(model_path)
     (DATABASE_DIR / "plantvillage_class_indices.json").write_text(
-        json.dumps({str(i): name for i, name in enumerate(names)}, indent=2), encoding="utf-8")
-    curve = PROCESSED_ROOT / "training_curves.png"
-    # Training history is stored in JSON and charted by Streamlit in app.py.
-    curve = None
-    metrics = {"model": "MobileNetV2 transfer learning", "epochs": int(epochs), "classes": names,
-               "history": {key: [float(value) for value in values] for key, values in history.history.items()},
-               "final_training_accuracy": float(history.history["accuracy"][-1]),
-               "final_validation_accuracy": float(history.history["val_accuracy"][-1]),
-               "final_training_loss": float(history.history["loss"][-1]),
-               "final_validation_loss": float(history.history["val_loss"][-1]),
-               "model_path": str(model_path), "training_curves": str(curve)}
-    (DATABASE_DIR / "image_model_metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+        json.dumps({str(i): name for i, name in enumerate(class_names)}, indent=2),
+        encoding="utf-8",
+    )
+    metrics = {
+        "model": "MobileNetV2 transfer learning",
+        "epochs": len(history.history.get("accuracy", [])),
+        "classes": class_names,
+        "training_images": len(train_paths),
+        "validation_images": len(val_paths),
+        "history": {
+            key: [float(value) for value in values]
+            for key, values in history.history.items()
+        },
+        "final_training_accuracy": float(history.history["accuracy"][-1]),
+        "final_validation_accuracy": float(history.history["val_accuracy"][-1]),
+        "final_training_loss": float(history.history["loss"][-1]),
+        "final_validation_loss": float(history.history["val_loss"][-1]),
+        "model_path": str(model_path),
+        "training_curves": None,
+    }
+    (DATABASE_DIR / "image_model_metrics.json").write_text(
+        json.dumps(metrics, indent=2), encoding="utf-8"
+    )
     return metrics
 
 def predict_leaf_image(image_file) -> list[dict]:
