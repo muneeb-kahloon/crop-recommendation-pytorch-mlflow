@@ -3,11 +3,12 @@ import pandas as pd
 import streamlit as st
 
 from src.config import RAW_DATA, PROCESSED, REPORTS
-from src.data import run_etl, load_processed
+from src.data import load_processed
 from src.eda import create_eda
 from src.train_sklearn import train_models
 from src.train_pytorch import train_pytorch
 from src.predict import predict_sklearn, predict_pytorch
+from api_client import run_csv_pipeline_via_api
 
 st.set_page_config(page_title="AgriVision AI | Integrated Phases 1–3", page_icon="🌱", layout="wide")
 st.markdown("""<style>
@@ -40,6 +41,15 @@ with st.sidebar:
 def report(name):
     path = REPORTS / name
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+def run_api_etl():
+    """Request CSV extraction/cleaning from FastAPI, then persist its response for local model training."""
+    df, metadata = run_csv_pipeline_via_api()
+    PROCESSED.mkdir(parents=True, exist_ok=True)
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    df.to_csv(PROCESSED / "crop_recommendation_clean.csv", index=False)
+    (REPORTS / "etl_report.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    return df, metadata
 
 def show_image_etl():
     from modules.plantvillage_pipeline import extract_dataset_zip, locate_raw_dataset, run_etl_and_eda, PROCESSED_ROOT
@@ -177,7 +187,7 @@ elif page == "Data & ETL":
     st.caption(f"Source CSV: {RAW_DATA}")
     if st.button("Run tabular ETL", type="primary"):
         try:
-            df, meta = run_etl(); st.success(f"Saved {len(df):,} cleaned rows."); st.json(meta)
+            df, meta = run_api_etl(); st.success(f"Saved {len(df):,} cleaned rows."); st.json(meta)
         except Exception as exc: st.error(str(exc))
     try:
         df = load_processed(); st.metric("Processed rows", f"{len(df):,}")
@@ -189,7 +199,7 @@ elif page == "Exploratory Analysis":
     st.subheader("Phase 1 — Tabular exploratory data analysis")
     if st.button("Generate EDA reports and graphs"):
         try:
-            df,_ = run_etl(); summary = create_eda(df); st.success("EDA reports created."); st.json({"shape":summary["shape"],"class_counts":summary["class_counts"]})
+            df,_ = run_api_etl(); summary = create_eda(df); st.success("EDA reports created."); st.json({"shape":summary["shape"],"class_counts":summary["class_counts"]})
         except Exception as exc: st.error(str(exc))
     summary = report("eda_summary.json")
     if summary:
@@ -206,7 +216,7 @@ elif page == "Phase 2 · Scikit-learn":
     if st.button("Train and evaluate scikit-learn models", type="primary"):
         try:
             with st.spinner("Training models..."):
-                run_etl(); result = train_models()
+                run_api_etl(); result = train_models()
             st.success("Training complete. Best model: " + result["best_model"]); st.json(result["metrics"])
         except Exception as exc: st.error(str(exc))
     result = report("sklearn_evaluation.json")
@@ -264,7 +274,7 @@ elif page == "Phase 3 · PyTorch + MLflow":
     if st.button("Train PyTorch network and log MLflow run", type="primary"):
         try:
             with st.spinner("Training the neural network and logging the experiment..."):
-                run_etl(); result = train_pytorch(epochs=epochs, batch_size=batch, patience=patience)
+                run_api_etl(); result = train_pytorch(epochs=epochs, batch_size=batch, patience=patience)
             st.success("Training completed and MLflow run recorded.")
             a,b,c = st.columns(3)
             a.metric("Test accuracy", f'{result["test_accuracy"]:.1%}')
