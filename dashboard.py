@@ -49,12 +49,12 @@ with st.sidebar:
     ]
     NAV_TO_PAGE = {
         nav_items[0]:"Overview",
-        nav_items[1]:"Phase 1 · Farming Assistant",
+        nav_items[1]:"Phase 1 · AI Farming Assistant",
         nav_items[2]:"Phase 1 · Disease Detection",
-        nav_items[3]:"Phase 1 · Farming Assistant",
-        nav_items[4]:"Phase 1 · Farming Assistant",
-        nav_items[5]:"Phase 1 · Farming Assistant",
-        nav_items[6]:"Phase 1 · Farming Assistant",
+        nav_items[3]:"Phase 1 · Soil Health",
+        nav_items[4]:"Phase 1 · Fertilizer Recommendations",
+        nav_items[5]:"Phase 1 · Weather Advisory",
+        nav_items[6]:"Phase 1 · Crop Suitability",
         nav_items[7]:"Overview",
         nav_items[8]:"Exploratory Analysis",
         nav_items[9]:"Data & ETL",
@@ -151,8 +151,11 @@ def show_disease_detection():
     if uploaded and st.button("Analyze leaf image", type="primary"):
         try:
             from modules.disease_detection import predict_crop_disease
+            from PIL import Image
+            uploaded.seek(0)
+            leaf_image = Image.open(uploaded).convert("RGB")
             with st.spinner("Loading the original disease model and analyzing the image..."):
-                result = predict_crop_disease(uploaded)
+                result = predict_crop_disease(leaf_image)
             if result.get("is_non_plant"):
                 st.warning(result["warning_message"])
             else:
@@ -168,9 +171,12 @@ def show_disease_detection():
         except Exception as exc:
             st.error(f"Disease analysis failed: {exc}")
 
-def show_farming_tools():
-    st.subheader("Phase 1 — Smart farming assistant and agronomic tools")
-    tool = st.radio("Choose a tool", ["AI Farming Assistant","Soil & Fertilizer Guidance","Crop Suitability","Weather Advisory"], horizontal=True)
+def show_farming_tools(tool_choice=None):
+    st.subheader("Phase 1 — " + (tool_choice or "Smart farming assistant and agronomic tools"))
+    available_tools = ["AI Farming Assistant","Soil & Fertilizer Guidance","Crop Suitability","Weather Advisory"]
+    tool = tool_choice if tool_choice in available_tools else st.radio(
+        "Choose a tool", available_tools, horizontal=True, key="farming_tool_selector"
+    )
     if tool == "AI Farming Assistant":
         query = st.text_input("Ask an agriculture question")
         if st.button("Get guidance") and query.strip():
@@ -252,9 +258,21 @@ elif page == "Phase 1 · PlantVillage ETL":
     show_image_etl()
 elif page == "Phase 1 · Disease Detection":
     show_disease_detection()
-elif page == "Phase 1 · Farming Assistant":
+elif page == "Phase 1 · AI Farming Assistant":
     from pathlib import Path
-    show_farming_tools()
+    show_farming_tools("AI Farming Assistant")
+elif page == "Phase 1 · Soil Health":
+    from pathlib import Path
+    show_farming_tools("Soil & Fertilizer Guidance")
+elif page == "Phase 1 · Fertilizer Recommendations":
+    from pathlib import Path
+    show_farming_tools("Soil & Fertilizer Guidance")
+elif page == "Phase 1 · Weather Advisory":
+    from pathlib import Path
+    show_farming_tools("Weather Advisory")
+elif page == "Phase 1 · Crop Suitability":
+    from pathlib import Path
+    show_farming_tools("Crop Suitability")
 elif page == "Phase 1 · Agronomic EDA":
     from modules.eda_pipeline import render_eda_dashboard
     render_eda_dashboard()
