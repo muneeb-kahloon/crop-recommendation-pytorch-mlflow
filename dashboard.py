@@ -333,7 +333,11 @@ elif page == "Phase 2 · MobileNetV2":
                 st.success("Image model training completed.")
                 x,y = st.columns(2); x.metric("Training accuracy", f'{result["final_training_accuracy"]:.1%}'); y.metric("Validation accuracy", f'{result["final_validation_accuracy"]:.1%}')
                 st.json({"epochs":result["epochs"],"classes":result["classes"],"model_path":result["model_path"]})
-            except Exception as exc: st.error(f"Training failed: {exc}")
+            except Exception as exc:
+                import traceback
+                st.error(f"MobileNetV2 training failed: {type(exc).__name__}: {exc}")
+                with st.expander("Technical error details for debugging"):
+                    st.code(traceback.format_exc(), language="text")
     st.divider()
     st.subheader("Predict a leaf image with the trained MobileNetV2 model")
     image = st.file_uploader("Leaf image for MobileNetV2", type=["jpg","jpeg","png","webp"], key="mobilenet_predict")
