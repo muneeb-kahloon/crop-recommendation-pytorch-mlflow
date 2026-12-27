@@ -10,33 +10,49 @@ from src.train_pytorch import train_pytorch
 from src.predict import predict_sklearn, predict_pytorch
 from api_client import run_csv_pipeline_via_api
 
-st.set_page_config(page_title="AgriVision AI | Integrated Phases 1–3", page_icon="🌱", layout="wide")
+st.set_page_config(page_title="AgriVision AI | Phase 3 Deep Learning", page_icon="🌱", layout="wide")
 st.markdown("""<style>
-.block-container{max-width:1320px;padding-top:1.4rem}
-.hero{padding:25px;border-radius:18px;background:linear-gradient(120deg,#123b2b,#18734c);color:white}
-.hero h1{color:white;margin:0}.hero p{color:#d8f5e5;margin:6px 0 0}
-[data-testid="stMetric"]{background:white;padding:12px;border:1px solid #e5eee8;border-radius:12px}
+.block-container{max-width:1320px;padding-top:1.2rem;padding-bottom:2rem}
+.hero{padding:25px 28px;border-radius:18px;background:linear-gradient(120deg,#123b2b,#18734c);color:white;margin-bottom:18px}
+.hero h1{color:white;margin:0;font-size:2rem}.hero p{color:#d8f5e5;margin:7px 0 0;font-size:1rem}
+[data-testid="stMetric"]{background:#ffffff;padding:13px;border:1px solid #e5eee8;border-radius:12px}
+[data-testid="stSidebar"]{background:#f4f8f5}
+.stButton>button[kind="primary"]{background:#16834b;border-color:#16834b}
+.section-card{padding:16px 18px;border:1px solid #dce9df;border-radius:14px;background:#fbfefc;margin:8px 0 16px}
 </style>""", unsafe_allow_html=True)
-st.markdown('<div class="hero"><h1>🌱 AgriVision AI — Enterprise Smart Agriculture</h1><p>Phase 1 · Data & EDA | Phase 2 · Machine Learning | Phase 3 · PyTorch + MLflow</p></div>', unsafe_allow_html=True)
+st.markdown('<div class="hero"><h1>🌱 AgriVision AI — Smart Agriculture</h1><p>Phase 1 · Data & EDA　 |　 Phase 2 · Machine Learning　 |　 Phase 3 · Deep Learning + MLflow</p></div>', unsafe_allow_html=True)
 
 PAGES = [
-    "Overview",
-    "Phase 1 · PlantVillage ETL",
-    "Phase 1 · Disease Detection",
-    "Phase 1 · Farming Assistant",
-    "Phase 1 · Agronomic EDA",
-    "Data & ETL",
-    "Exploratory Analysis",
-    "Phase 2 · Scikit-learn",
-    "Phase 2 · MobileNetV2",
-    "Phase 3 · PyTorch + MLflow",
+    "Dashboard Overview",
+    "Phase 1 Dataset ETL",
+    "Crop Disease Detection",
+    "AI Farming Assistant",
+    "EDA & Data Pipeline",
+    "Phase 2 Model Training",
+    "Phase 2 MobileNetV2",
+    "Phase 3 Deep Learning",
     "Prediction Studio",
     "Model Comparison",
 ]
+PAGE_MAP = {
+    "Dashboard Overview":"Overview",
+    "Phase 1 Dataset ETL":"Data & ETL",
+    "Crop Disease Detection":"Phase 1 · Disease Detection",
+    "AI Farming Assistant":"Phase 1 · Farming Assistant",
+    "EDA & Data Pipeline":"Exploratory Analysis",
+    "Phase 2 Model Training":"Phase 2 · Scikit-learn",
+    "Phase 2 MobileNetV2":"Phase 2 · MobileNetV2",
+    "Phase 3 Deep Learning":"Phase 3 · PyTorch + MLflow",
+    "Prediction Studio":"Prediction Studio",
+    "Model Comparison":"Model Comparison",
+}
 with st.sidebar:
-    st.title("AgriVision Workspace")
-    page = st.radio("Navigate", PAGES)
-    st.caption("Crop recommendation is a classification task. The CSV target is a crop label, not numeric yield.")
+    st.markdown("### 🌿 AgriVision Workspace")
+    st.caption("MAIN MENU")
+    selected_page = st.radio("Navigate", PAGES, label_visibility="collapsed")
+    page = PAGE_MAP[selected_page]
+    st.divider()
+    st.caption("Crop recommendation is a classification task. The dataset predicts crop labels, not numeric yield.")
 
 def report(name):
     path = REPORTS / name
@@ -319,6 +335,36 @@ elif page == "Phase 3 · PyTorch + MLflow":
         path = REPORTS / "pytorch_loss_curve.png"
         if path.exists(): st.image(str(path), caption="PyTorch training and validation loss")
     st.info("To inspect MLflow locally, run: mlflow ui --backend-store-uri ./mlruns")
+
+    st.divider()
+    st.subheader("🌾 Predict with the trained deep-learning network")
+    st.caption("Enter new field measurements. The trained PyTorch network returns its predicted crop and confidence.")
+    with st.form("phase3_pytorch_prediction_form"):
+        p1,p2,p3 = st.columns(3)
+        with p1:
+            pred_n = st.number_input("Nitrogen (N)", min_value=0.0, max_value=300.0, value=80.0, key="p3_n")
+            pred_p = st.number_input("Phosphorus (P)", min_value=0.0, max_value=300.0, value=45.0, key="p3_p")
+            pred_k = st.number_input("Potassium (K)", min_value=0.0, max_value=300.0, value=40.0, key="p3_k")
+        with p2:
+            pred_temp = st.number_input("Temperature (°C)", min_value=-10.0, max_value=60.0, value=24.0, key="p3_temp")
+            pred_humidity = st.number_input("Humidity (%)", min_value=0.0, max_value=100.0, value=70.0, key="p3_humidity")
+            pred_ph = st.number_input("Soil pH", min_value=0.0, max_value=14.0, value=6.5, key="p3_ph")
+        with p3:
+            pred_rain = st.number_input("Rainfall (mm)", min_value=0.0, max_value=1000.0, value=150.0, key="p3_rain")
+            pred_soil = st.selectbox("Soil texture", ["Clay Loam","Silt Loam","Loam","Sandy Loam","Sandy","Heavy Clay"], key="p3_soil")
+        predict_submitted = st.form_submit_button("🧠 Predict with PyTorch", type="primary")
+    if predict_submitted:
+        try:
+            values = {
+                "N":pred_n,"P":pred_p,"K":pred_k,"temperature":pred_temp,
+                "humidity":pred_humidity,"ph":pred_ph,"rainfall":pred_rain,
+                "soil_texture":pred_soil
+            }
+            prediction = predict_pytorch(values)
+            st.success("Neural network recommendation: " + prediction["prediction"])
+            st.metric("Prediction confidence", f'{prediction["confidence"]:.2%}')
+        except Exception as exc:
+            st.error(f"PyTorch prediction unavailable: {exc}. Train the neural network first.")
 
 elif page == "Prediction Studio":
     st.subheader("Manual crop recommendation")
