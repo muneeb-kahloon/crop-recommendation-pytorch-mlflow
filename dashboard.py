@@ -391,6 +391,17 @@ elif page == "Phase 3 · PyTorch + MLflow":
     batch = st.selectbox("Batch size", [16,32,64,128], index=2)
     patience = st.slider("Early-stopping patience", 3, 25, 12)
     st.write("Training uses DataLoader batches, Adam, CrossEntropyLoss, validation-based early stopping and automatic GPU/CPU selection.")
+    with st.expander("Training loop and tensor shapes — viva explanation"):
+        st.markdown("""
+        - **Dataset / DataLoader:** stores feature tensors and class-index labels, then returns mini-batches.
+        - **Input batch:** `xb` has shape `(batch_size, input_features)`; labels `yb` have shape `(batch_size,)`.
+        - **Forward pass:** the network returns logits with shape `(batch_size, number_of_crop_classes)`.
+        - **zero_grad():** clears gradients from the previous batch.
+        - **Loss:** CrossEntropyLoss compares logits with the correct integer class labels.
+        - **backward():** calculates gradients for trainable weights.
+        - **step():** Adam updates weights using those gradients.
+        - **Validation:** model.eval() switches to evaluation behavior; torch.no_grad() avoids storing gradients.
+        """)
     if st.button("Train PyTorch network and log MLflow run", type="primary"):
         try:
             with st.spinner("Training the neural network and logging the experiment..."):
