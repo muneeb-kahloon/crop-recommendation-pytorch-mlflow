@@ -3,6 +3,7 @@ import joblib
 import numpy as np
 import torch
 import mlflow
+import mlflow.pytorch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 from sklearn.model_selection import train_test_split
