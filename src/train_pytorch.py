@@ -13,7 +13,7 @@ from src.data import load_processed, run_etl
 from src.preprocessing import build_preprocessor
 from src.pytorch_model import CropMLP
 
-def train_pytorch(df=None, epochs=80, batch_size=64, patience=12):
+def train_pytorch(df=None, epochs=80, batch_size=64, patience=12, learning_rate=0.001, weight_decay=0.0001, run_name=None):
     df = load_processed() if df is None else df
     torch.manual_seed(SEED)
     np.random.seed(SEED)
@@ -37,19 +37,19 @@ def train_pytorch(df=None, epochs=80, batch_size=64, patience=12):
     train_loader = make_loader(xa, ya, True)
     val_loader = make_loader(xv, yv, False)
     model = CropMLP(xa.shape[1], len(enc.classes_)).to(device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=.001, weight_decay=1e-4)
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     loss_fn = nn.CrossEntropyLoss()
     best, best_state, wait = float("inf"), None, 0
     history = {"train_loss": [], "validation_loss": []}
     mlflow_db = ROOT / "mlflow.db"
     mlflow.set_tracking_uri("sqlite:///" + mlflow_db.as_posix())
     mlflow.set_experiment("AgriVision-PyTorch-Crop-Classifier")
-    with mlflow.start_run(run_name="CropMLP") as active_run:
+    with mlflow.start_run(run_name=run_name or f"CropMLP-lr{learning_rate}") as active_run:
         mlflow.log_params({
             "architecture":"MLP: input -> 128 -> 64 -> output",
             "input_dim":int(xa.shape[1]), "hidden_layer_1":128, "hidden_layer_2":64,
             "output_dim":int(len(enc.classes_)), "activation":"ReLU",
-            "optimizer":"Adam", "learning_rate":0.001, "loss":"CrossEntropyLoss",
+            "optimizer":"Adam", "learning_rate":float(learning_rate), "weight_decay":float(weight_decay), "loss":"CrossEntropyLoss",
             "dropout_1":0.25, "dropout_2":0.15, "batch_size":int(batch_size),
             "max_epochs":int(epochs), "early_stopping_patience":int(patience),
             "seed":int(SEED), "device":str(device)
@@ -95,7 +95,7 @@ def train_pytorch(df=None, epochs=80, batch_size=64, patience=12):
         test_accuracy = float(accuracy_score(ytest, pred))
         report = {
             "task":"multiclass_classification", "device":str(device),
-            "epochs_trained":len(history["train_loss"]), "test_accuracy":test_accuracy,
+            "epochs_trained":len(history["train_loss"]), "best_validation_loss":float(best), "learning_rate":float(learning_rate), "weight_decay":float(weight_decay), "test_accuracy":test_accuracy,
             "precision_weighted":float(precision), "recall_weighted":float(recall), "f1_weighted":float(f1),
             "classification_report":classification_report(ytest, pred, output_dict=True, zero_division=0),
             "classes":labels, "confusion_matrix":confusion_matrix(ytest, pred, labels=labels).tolist(),
@@ -123,7 +123,8 @@ def train_pytorch(df=None, epochs=80, batch_size=64, patience=12):
         mlflow.log_metrics({"test_accuracy":test_accuracy, "precision_weighted":float(precision),
                             "recall_weighted":float(recall), "f1_weighted":float(f1),
                             "epochs_trained":float(len(history["train_loss"]))})
-        mlflow.log_artifact(str(checkpoint), artifact_path="model")
+        mlflow.log_artifact(str(checkpoint), artifact_path="checkpoint")
+        mlflow.pytorch.log_model(model, artifact_path="mlflow_model")
         mlflow.log_artifact(str(evaluation_path), artifact_path="evaluation")
         mlflow.log_artifact(str(curve_path), artifact_path="evaluation")
     return report
@@ -131,3 +132,53 @@ def train_pytorch(df=None, epochs=80, batch_size=64, patience=12):
 if __name__ == "__main__":
     run_etl()
     print(train_pytorch()["test_accuracy"])
+
+
+def tune_pytorch(df=None, epochs=40, batch_size=64, patience=10):
+    """Run a small, reproducible two-trial learning-rate search and retain the best checkpoint."""
+    import shutil
+    from src.config import ARTIFACTS, REPORTS
+    df = load_processed() if df is None else df
+    trials = []
+    best_loss = float("inf")
+    best_files = {}
+    files = {
+        "pytorch_crop_model.pt": ARTIFACTS / "pytorch_crop_model.pt",
+        "pytorch_preprocessor.joblib": ARTIFACTS / "pytorch_preprocessor.joblib",
+        "pytorch_classes.json": ARTIFACTS / "pytorch_classes.json",
+        "pytorch_evaluation.json": REPORTS / "pytorch_evaluation.json",
+        "pytorch_loss_curve.png": REPORTS / "pytorch_loss_curve.png",
+    }
+    for lr in (0.001, 0.003):
+        result = train_pytorch(
+            df=df, epochs=epochs, batch_size=batch_size, patience=patience,
+            learning_rate=lr, weight_decay=0.0001, run_name=f"CropMLP-lr-{lr}"
+        )
+        trials.append({
+            "learning_rate": lr,
+            "weight_decay": 0.0001,
+            "validation_loss": result["best_validation_loss"],
+            "test_accuracy": result["test_accuracy"],
+            "f1_weighted": result["f1_weighted"],
+            "mlflow_run_id": result["mlflow_run_id"],
+        })
+        if result["best_validation_loss"] < best_loss:
+            best_loss = result["best_validation_loss"]
+            best_files = {}
+            for name, path in files.items():
+                if path.exists():
+                    backup = ARTIFACTS / f"tuning_best_{name}"
+                    shutil.copy2(path, backup)
+                    best_files[name] = backup
+    for name, backup in best_files.items():
+        shutil.copy2(backup, files[name])
+    best_report = json.loads(files["pytorch_evaluation.json"].read_text(encoding="utf-8"))
+    best_report["tuning_trials"] = trials
+    best_report["tuning_runs"] = len(trials)
+    best_report["best_hyperparameters"] = {
+        "learning_rate": best_report["learning_rate"],
+        "weight_decay": best_report["weight_decay"],
+        "batch_size": int(batch_size),
+    }
+    files["pytorch_evaluation.json"].write_text(json.dumps(best_report, indent=2), encoding="utf-8")
+    return best_report
