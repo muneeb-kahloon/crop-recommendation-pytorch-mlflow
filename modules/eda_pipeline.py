@@ -1,61 +1,31 @@
-import os
-import json
 import pandas as pd
 import streamlit as st
+from api_client import run_csv_pipeline_via_api
 
 def render_eda_dashboard():
-    st.markdown("""
-        <div style="background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%); padding: 2rem; border-radius: 16px; color: white; margin-bottom: 2rem;">
-            <h1 style="color:white; margin:0; font-size:2.2rem;">📊 Exploratory Data Analysis & ETL Pipeline</h1>
-            <p style="color:#94A3B8; margin-top:0.4rem; font-size:1rem;">Automated Schema Validation, ETL Execution Metrics & Agronomic Data Analytics</p>
-        </div>
-    """, unsafe_allow_html=True)
-
-    # 1. Pipeline Metrics Summary
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.metric(label="Validated Crop Classes", value="36 Classes", delta="Pydantic Enforced")
-    with col2:
-        st.metric(label="ETL Data Source", value="OpenWeather API", delta="Live JSON Stream")
-    with col3:
-        st.metric(label="Database Target", value="SQLite / JSON DB", delta="Active Sync")
-
-    st.markdown("---")
-
-    # 2. Agronomic Database Overview & Analytics
-    st.subheader("📋 1. Agronomic Dataset Summary")
-    
-    agri_db_path = os.path.join("database", "crop_agronomic_db.json")
-    if os.path.exists(agri_db_path):
-        with open(agri_db_path, "r") as f:
-            raw_data = json.load(f)
-            
-        df_raw = pd.DataFrame(raw_data)
-        st.dataframe(df_raw, use_container_width=True)
-        
-        st.subheader("📈 2. Interactive Exploratory Visualizations")
-        
-        # Transform data structure into clean rows for visualization
-        rows = []
-        for crop_name, metrics in raw_data.items():
-            if isinstance(metrics, dict):
-                rows.append({
-                    "Crop": crop_name,
-                    "Optimal Soil pH": float(metrics.get("optimal_ph", 6.5)),
-                    "Min Soil pH": float(metrics.get("ph_min", 6.0)),
-                    "Max Soil pH": float(metrics.get("ph_max", 7.0))
-                })
-        
-        plot_df = pd.DataFrame(rows)
-        
-        c1, c2 = st.columns(2)
-        with c1:
-            st.write("**Optimal Soil pH Comparison Across Crops**")
-            st.bar_chart(plot_df.set_index("Crop")[["Optimal Soil pH"]])
-            
-        with c2:
-            st.write("**Soil pH Ranges (Min vs Max)**")
-            st.line_chart(plot_df.set_index("Crop")[["Min Soil pH", "Max Soil pH"]])
-            
-    else:
-        st.warning("`database/crop_agronomic_db.json` not found.")
+    st.subheader("Phase 1 — Repository CSV ETL and EDA")
+    st.caption("The tabular workflow uses database/crop_recommendation.csv. PlantVillage image ETL is a separate optional image workflow.")
+    with st.expander("FastAPI endpoint"):
+        st.code("POST /api/pipeline/run?drop_duplicates=true&fill_numeric_missing=true&include_records=true")
+    if st.button("🚀 Run CSV ETL + EDA",type="primary",key="phase3_csv_eda"):
+        try:
+            with st.spinner("Calling the mounted FastAPI endpoint..."):
+                df,meta=run_csv_pipeline_via_api()
+            st.session_state["phase3_clean_df"]=df
+            st.session_state["phase3_etl_meta"]=meta
+            st.success("CSV extracted, validated, cleaned, saved and reloaded.")
+        except Exception as exc: st.error(f"ETL failed: {exc}")
+    df=st.session_state.get("phase3_clean_df"); meta=st.session_state.get("phase3_etl_meta")
+    if df is None: st.info("Run the CSV ETL to display the cleaned dataset and EDA."); return
+    a,b,c=st.columns(3); a.metric("Raw rows",meta["raw_rows"]); b.metric("Clean rows",meta["clean_rows"]); c.metric("Classes",len(meta["classes"]))
+    st.caption(f'Saved: {meta["saved_csv"]} · index=False · reload verified')
+    st.dataframe(df.head(40),use_container_width=True)
+    st.subheader("Crop class counts"); st.bar_chart(df["label"].value_counts())
+    st.subheader("Feature correlation"); st.dataframe(df.select_dtypes(include="number").corr().round(2),use_container_width=True)
+    st.subheader("Missing values"); st.dataframe(df.isna().sum().rename("Missing").to_frame())
+    st.subheader("Ask a new EDA question")
+    q=st.selectbox("Question",["Most frequent crop","Average temperature","Average pH by crop"],key="phase3_eda_q")
+    if q=="Most frequent crop":
+        v=df.label.value_counts(); st.success(f"{v.index[0]}: {v.iloc[0]} records")
+    elif q=="Average temperature": st.success(f'Average temperature: {df.temperature.mean():.2f} °C')
+    else: st.dataframe(df.groupby("label").ph.mean().sort_values(ascending=False).to_frame("Average pH"))
