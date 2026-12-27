@@ -2,11 +2,12 @@ import json
 import pandas as pd
 import streamlit as st
 
-from src.config import RAW_DATA, PROCESSED, REPORTS
+from src.config import ROOT, RAW_DATA, PROCESSED, REPORTS
 from src.data import load_processed
 from src.eda import create_eda
 from src.train_sklearn import train_models
-from src.train_pytorch import train_pytorch
+from src.train_pytorch import tune_pytorch
+import mlflow
 from src.predict import predict_sklearn, predict_pytorch
 from api_client import run_csv_pipeline_via_api
 
@@ -393,7 +394,7 @@ elif page == "Phase 3 · PyTorch + MLflow":
     if st.button("Train PyTorch network and log MLflow run", type="primary"):
         try:
             with st.spinner("Training the neural network and logging the experiment..."):
-                run_api_etl(); result = train_pytorch(epochs=epochs, batch_size=batch, patience=patience)
+                run_api_etl(); result = tune_pytorch(epochs=epochs, batch_size=batch, patience=patience)
             st.success("Training completed and MLflow run recorded.")
             a,b,c = st.columns(3)
             a.metric("Test accuracy", f'{result["test_accuracy"]:.1%}')
@@ -402,7 +403,11 @@ elif page == "Phase 3 · PyTorch + MLflow":
             st.write("**Network dimensions**")
             st.json({"input_layer_features":result["input_dim"],"hidden_layers":result["hidden_layers"],"output_layer_classes":result["output_dim"],"class_names":result["classes"]})
             st.code(result["mlflow_run_id"])
-            st.caption("MLflow experiment: AgriVision-PyTorch-Crop-Classifier · Tracking store: ./mlruns")
+            st.caption("MLflow experiment: AgriVision-PyTorch-Crop-Classifier · two learning-rate trials are logged as separate runs.")
+            st.write("**Hyperparameter search results**")
+            st.dataframe(pd.DataFrame(result.get("tuning_trials", [])), use_container_width=True)
+            st.write("**Best hyperparameters**")
+            st.json(result.get("best_hyperparameters", {}))
         except Exception as exc: st.error(f"Training failed: {exc}")
     result = report("pytorch_evaluation.json")
     if result:
@@ -413,7 +418,21 @@ elif page == "Phase 3 · PyTorch + MLflow":
         st.json({"input_dim":result.get("input_dim"),"hidden_layers":result.get("hidden_layers"),"output_dim":result.get("output_dim"),"mlflow_run_id":result.get("mlflow_run_id")})
         path = REPORTS / "pytorch_loss_curve.png"
         if path.exists(): st.image(str(path), caption="PyTorch training and validation loss")
-    st.info("To inspect MLflow locally, run: mlflow ui --backend-store-uri ./mlruns")
+    try:
+        mlflow.set_tracking_uri("sqlite:///" + (ROOT / "mlflow.db").as_posix())
+        mlflow_runs = mlflow.search_runs(
+            experiment_names=["AgriVision-PyTorch-Crop-Classifier"],
+            order_by=["metrics.test_accuracy DESC"],
+        )
+        if not mlflow_runs.empty:
+            st.subheader("MLflow experiment comparison")
+            visible = [c for c in ["run_id","params.learning_rate","params.weight_decay","metrics.test_accuracy","metrics.f1_weighted","metrics.validation_loss"] if c in mlflow_runs.columns]
+            st.dataframe(mlflow_runs[visible].head(10), use_container_width=True)
+            st.caption("The prediction helper loads the best run's logged PyTorch model from MLflow before predicting.")
+        else:
+            st.info("Train the network to create MLflow runs.")
+    except Exception as exc:
+        st.warning(f"MLflow run comparison is not available yet: {exc}")
 
     st.divider()
     st.subheader("🌾 Predict with the trained deep-learning network")
