@@ -39,6 +39,7 @@ def render_eda_dashboard():
                 frame, metadata = run_csv_pipeline_via_api()
             st.session_state["crop_pipeline_df"] = frame
             st.session_state["crop_pipeline_metadata"] = metadata
+            st.session_state.pop("crop_pipeline_error", None)
             st.success("Pipeline completed and the saved CSV was reloaded successfully.")
         except Exception as exc:
             st.session_state.pop("crop_pipeline_df", None)
