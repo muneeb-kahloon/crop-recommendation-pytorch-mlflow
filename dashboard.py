@@ -453,7 +453,7 @@ elif page == "Phase 3 · PyTorch + MLflow":
         for col, (heading, dimension, detail) in zip(layer_cols, layer_specs):
             with col:
                 st.markdown(f"**{heading}**")
-                st.metric(dimension, "Layer")
+                st.metric(heading, dimension)
                 st.caption(detail)
         st.info(f'Trainable parameters: {network_summary["parameters"]:,} · Output classes: {", ".join(network_summary["class_names"])}')
         with st.expander("Exact PyTorch layer sequence and explanation"):
