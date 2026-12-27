@@ -185,7 +185,7 @@ def predict_leaf_image(image_file) -> list[dict]:
     model_path = MODEL_DIR / "plantvillage_mobilenetv2.keras"
     class_path = DATABASE_DIR / "plantvillage_class_indices.json"
     if not model_path.exists() or not class_path.exists():
-        raise FileNotFoundError("Train the Phase 2 model before prediction.")
+        raise FileNotFoundError("The separate MobileNetV2 image model has not been trained yet. Run PlantVillage Image ETL, then Train MobileNetV2. The Phase 2 Random Forest CSV model is a different model and cannot classify leaf images.")
     model = tf.keras.models.load_model(model_path)
     with Image.open(image_file) as im:
         image = im.convert("RGB").resize((224, 224))
