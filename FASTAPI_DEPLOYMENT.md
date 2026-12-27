@@ -1,34 +1,30 @@
-# FastAPI CSV Pipeline Deployment
+# FastAPI + Streamlit Cloud (single deployment; no separate API host)
 
-## Deploy the API separately from Streamlit
-1. In Render, choose **New + → Blueprint** and select this GitHub repository.
-2. Render reads `render.yaml` and creates the `agrivision-csv-api` web service.
-3. In the service environment settings, add `FASTAPI_API_KEY` using your private key. Do not put the key in GitHub.
-4. Deploy. Copy the public service URL, for example `https://your-service.onrender.com`.
-5. Set `FASTAPI_URL` to that URL in the Streamlit app's **App settings → Secrets**.
+The app serves both the Streamlit dashboard and FastAPI from the same public Streamlit URL. app.py mounts FastAPI at /api using Streamlit's ASGI application support.
 
-## Streamlit Secrets
+## Streamlit Cloud setup
+1. Keep the GitHub repository's main file set to app.py.
+2. In Streamlit Cloud, open App settings → Secrets.
+3. Add this app's own public URL as FASTAPI_URL (not localhost).
+4. Add a private API key of at least 24 characters as FASTAPI_API_KEY.
+5. Save Secrets and reboot the app.
+
+Example (replace both values with your own):
 ```toml
-FASTAPI_URL = "https://your-service.onrender.com"
-FASTAPI_API_KEY = "your_private_key"
+FASTAPI_URL = "https://YOUR-APP-NAME.streamlit.app"
+FASTAPI_API_KEY = "YOUR_PRIVATE_KEY_AT_LEAST_24_CHARACTERS"
 ```
 
-## Local .env
-```env
-FASTAPI_URL=http://127.0.0.1:8000
-FASTAPI_API_KEY=your_private_key
-```
+Each of the three Streamlit apps has its own FastAPI endpoint. Set FASTAPI_URL to that same app's own public URL in its Secrets.
 
-Start the API from the repository root:
-```bash
-uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
-```
-Then start Streamlit in another terminal:
-```bash
-streamlit run app.py
-```
+## Endpoints
+- GET /api/health — health check.
+- GET /api/docs — interactive OpenAPI documentation.
+- POST /api/pipeline/run?drop_duplicates=true&fill_numeric_missing=true&include_records=true — protected CSV ETL.
 
-API health check: `GET /health`
-Protected pipeline: `POST /pipeline/run` with header `X-API-Key`.
+The request sends the API key in the X-API-Key header. Pydantic validates crop records. HTTP 200 indicates success; 401 indicates a missing/incorrect key; 422 indicates invalid data or parameters; 500 indicates an internal pipeline error.
 
-The API extracts the repository CSV, validates its required columns, removes duplicate rows, cleans numeric fields and returns the cleaned records to Streamlit. Keep `.env` and Streamlit Secrets private.
+## Local development
+Create a private .env file from .env.example. Run streamlit run app.py. For local use, set FASTAPI_URL to http://localhost:8501 (or the configured Streamlit port). Never commit .env or real keys.
+
+The API reads database/crop_recommendation.csv, cleans it, saves data/processed/crop_recommendation_clean.csv with index=False, then reloads the saved CSV to verify it. No upload is required.
