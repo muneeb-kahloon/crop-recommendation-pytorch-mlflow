@@ -318,11 +318,11 @@ elif page == "Phase 2 · Scikit-learn":
 
 elif page == "Phase 2 · MobileNetV2":
     st.subheader("Phase 2 — Train a PlantVillage image classifier")
-    st.write("MobileNetV2 transfer learning trains a classification head using the cleaned Phase 1 image folders.")
+    st.write("MobileNetV2 is a separate leaf-image classifier. It does not use or depend on the Random Forest crop-CSV model; it requires the PlantVillage image ETL dataset and its own MobileNetV2 training.")
     from modules.plantvillage_pipeline import PROCESSED_ROOT, train_mobilenetv2, predict_leaf_image
     data_dir = PROCESSED_ROOT / "PlantVillage"
     if not data_dir.exists():
-        st.warning("Run Phase 1 PlantVillage ETL first.")
+        st.warning("MobileNetV2 needs image data, not the crop recommendation CSV. Run PlantVillage Image ETL first; your completed Random Forest training does not replace this image dataset.")
     else:
         epochs = st.slider("Training epochs", 1, 15, 5)
         batch = st.selectbox("Batch size", [8,16,32], index=1)
@@ -356,6 +356,15 @@ elif page == "Phase 3 · PyTorch + MLflow":
         train_clicked = st.button("2. 🧠 Train Model (Phase 2 ML)", use_container_width=True, key="p3_train_model")
     with action_cols[2]:
         build_clicked = st.button("3. 🏗️ Build Neural Networks (Phase 3 DL)", use_container_width=True, key="p3_build_network")
+
+    # Define training controls before button handlers use them (Streamlit executes top-to-bottom).
+    settings_cols = st.columns(3)
+    with settings_cols[0]:
+        epochs = st.slider("Maximum training epochs", 10, 160, 60, 10, key="p3_epochs")
+    with settings_cols[1]:
+        batch = st.selectbox("Batch size", [16, 32, 64, 128], index=2, key="p3_batch")
+    with settings_cols[2]:
+        patience = st.slider("Early-stopping patience", 3, 20, 10, key="p3_patience")
 
     if run_clicked:
         try:
@@ -489,9 +498,6 @@ elif page == "Phase 3 · PyTorch + MLflow":
             - **Output layer:** one logit for each crop class. CrossEntropyLoss consumes logits; softmax is applied only to produce prediction probabilities.
             """)
 
-    epochs = st.slider("Maximum training epochs", 10, 160, 60, 10, key="p3_epochs")
-    batch = st.selectbox("Batch size", [16, 32, 64, 128], index=2, key="p3_batch")
-    patience = st.slider("Early-stopping patience", 3, 20, 10, key="p3_patience")
     if train_clicked:
         if clean_df is None:
             st.warning("Run Pipeline first. Phase 2 must train on the cleaned CSV.")
