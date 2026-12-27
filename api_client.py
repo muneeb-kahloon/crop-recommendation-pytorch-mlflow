@@ -30,7 +30,9 @@ def run_csv_pipeline_via_api():
 
     if base_url and api_key:
         parsed = urlparse(base_url)
-        if parsed.scheme == "https" or parsed.hostname in {"localhost", "127.0.0.1"}:
+        if parsed.hostname in {"localhost", "127.0.0.1"}:
+            api_warning = "127.0.0.1/localhost points to the Streamlit server itself, not a separately running FastAPI process."
+        elif parsed.scheme == "https":
             endpoint = base_url if base_url.endswith("/api/pipeline/run") else f"{base_url}/api/pipeline/run"
             try:
                 response = requests.post(
