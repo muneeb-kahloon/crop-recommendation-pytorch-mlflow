@@ -86,10 +86,10 @@ def fetch_live_weather(city_name="Lahore", api_key=None):
                 "success": False,
                 "error": "OpenWeather request limit reached (429). Please wait and try again.",
             }
-        if response.status_code == 5:
+        if 500 <= response.status_code < 600:
             return {
                 "success": False,
-                "error": "OpenWeather is temporarily unavailable. Please try again later.",
+                "error": f"OpenWeather is temporarily unavailable (HTTP {response.status_code}). Please try again later.",
             }
         response.raise_for_status()
 
